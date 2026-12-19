@@ -33,6 +33,11 @@ Safety fixes, also for anyone on 0.1.0:
   used by a command, also in an auto-accept session. `cavcode run --auto`
   refuses it instead of approving it. Allow a folder in the `permissions` of
   `opencode.json` to use it without asking.
+- This covers shell commands too: a redirection (`> ~/file`), a file argument
+  of a program that may write (`cp`, `mv`, `rm`, `tee`, `touch`, …), and
+  `sh -c` or `eval` of either. When CavCode cannot tell where a command
+  writes (a variable or a command substitution as the target), it asks, and
+  `--auto` refuses.
 
 Built on [opencode](https://opencode.ai) 2.6.4, as 0.1.0.
 

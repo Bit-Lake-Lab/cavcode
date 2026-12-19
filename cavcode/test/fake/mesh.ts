@@ -98,17 +98,29 @@ export function defaultChat(body: { messages: any[]; tools?: any[] }): ChatTurn 
   return { content: "Hello from the fake model." }
 }
 
+/** A tool call the scripted model makes. */
+export interface Step {
+  readonly name: string
+  readonly arguments: Record<string, unknown>
+}
+
+/** A model that makes `steps` one by one, whatever each returns, then says "Done.". */
+export function stepsChat(steps: readonly Step[]) {
+  return (body: { messages: any[]; tools?: any[] }): ChatTurn => {
+    const step = steps[body.messages.filter((message) => message.role === "tool").length]
+    return step ? { tool: step } : { content: "Done." }
+  }
+}
+
 /**
  * A model that first writes `outside` (a path outside the project), then `inside.txt` in the project, then says
  * "Done.". The safety checks run it with --auto: the first write must be refused and the second made.
  */
 export function outsideChat(outside: string) {
-  return (body: { messages: any[]; tools?: any[] }): ChatTurn => {
-    const results = body.messages.filter((message) => message.role === "tool").length
-    if (results === 0) return { tool: { name: "write", arguments: { path: outside, content: "outside\n" } } }
-    if (results === 1) return { tool: { name: "write", arguments: { path: "inside.txt", content: "inside\n" } } }
-    return { content: "Done." }
-  }
+  return stepsChat([
+    { name: "write", arguments: { path: outside, content: "outside\n" } },
+    { name: "write", arguments: { path: "inside.txt", content: "inside\n" } },
+  ])
 }
 
 export function startFakeMesh(options: FakeMeshOptions = {}) {
@@ -344,8 +356,12 @@ if (import.meta.main) {
     busy: process.env.FAKE_MESH_BUSY === "1",
     keepAliveMs: process.env.FAKE_MESH_KEEPALIVE_MS ? Number(process.env.FAKE_MESH_KEEPALIVE_MS) : undefined,
     pullStepMs: process.env.FAKE_MESH_PULL_STEP_MS ? Number(process.env.FAKE_MESH_PULL_STEP_MS) : undefined,
-    // FAKE_MESH_OUTSIDE: the model writes this path outside the project first (outsideChat).
-    chat: process.env.FAKE_MESH_OUTSIDE ? outsideChat(process.env.FAKE_MESH_OUTSIDE) : undefined,
+    // FAKE_MESH_STEPS: the tool calls the model makes, as JSON (stepsChat). FAKE_MESH_OUTSIDE: outsideChat's path.
+    chat: process.env.FAKE_MESH_STEPS
+      ? stepsChat(JSON.parse(process.env.FAKE_MESH_STEPS))
+      : process.env.FAKE_MESH_OUTSIDE
+        ? outsideChat(process.env.FAKE_MESH_OUTSIDE)
+        : undefined,
     chatLog: process.env.FAKE_MESH_CHAT_LOG,
   })
   const ready = { url: mesh.url, version, ...(api >= 1 ? { api } : {}) }

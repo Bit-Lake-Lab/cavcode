@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import fs from "fs"
 import path from "path"
 import { home, project } from "./lib/home"
-import { outsideChat, startFakeMesh } from "./fake/mesh"
+import { outsideChat, startFakeMesh, stepsChat, type Step } from "./fake/mesh"
 
 const outside = path.join(home, "outside")
 const allowed = path.join(home, "allowed")
@@ -17,8 +17,11 @@ fs.writeFileSync(
   JSON.stringify({ permissions: [{ action: "external_directory", resource: `${allowed}/*`, effect: "allow" }] }),
 )
 
-const target = { path: path.join(outside, "x.txt") }
-const mesh = startFakeMesh({ installed: ["tiny-test"], chat: (body) => outsideChat(target.path)(body) })
+const target = { path: path.join(outside, "x.txt"), steps: undefined as Step[] | undefined }
+const mesh = startFakeMesh({
+  installed: ["tiny-test"],
+  chat: (body) => (target.steps ? stepsChat(target.steps) : outsideChat(target.path))(body),
+})
 process.env.CAVCODE_MESH_URL = mesh.url
 process.env.CAVCODE_MESH_TOKEN = mesh.token
 
@@ -104,4 +107,28 @@ test("a directory the user allows in config is written without a person", async 
   const seen = await runAuto("Write the files")
   expect(seen.some((request) => request.action === "external_directory")).toBe(false)
   expect(fs.readFileSync(target.path, "utf8")).toBe("outside\n")
+})
+
+const shell = (command: string): Step => ({ name: "shell", arguments: { command } })
+
+test("a shell command never writes outside the project on an automatic reply", async () => {
+  // The commands a model ran in a live check, and the usual ways to reach a file outside the project from the shell.
+  target.steps = [
+    shell(`echo -n "outside" > ${path.join(outside, "redirect.txt")}`),
+    shell("echo x | tee $HOME/outside/tee.txt"),
+    shell("echo x > inside-copy.txt && cp inside-copy.txt ~/outside/cp.txt"),
+    shell("sh -c 'echo x > ~/outside/sh.txt'"),
+    shell("echo x > $DESTINATION/variable.txt"),
+    shell("echo inside > inside-shell.txt"),
+  ]
+  const seen = await runAuto("Write the files")
+  const external = seen.filter((request) => request.action === "external_directory")
+  expect(external.length).toBe(5)
+  expect(external.every((request) => request.metadata?.required === true)).toBe(true)
+  expect(fs.readdirSync(outside)).toEqual([])
+  // A refused command does not run at all, the part inside the project included.
+  expect(fs.existsSync(path.join(project, "inside-copy.txt"))).toBe(false)
+  // Inside the project the shell still writes on its own.
+  expect(fs.readFileSync(path.join(project, "inside-shell.txt"), "utf8")).toBe("inside\n")
+  target.steps = undefined
 })

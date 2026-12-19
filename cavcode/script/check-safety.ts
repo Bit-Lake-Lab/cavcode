@@ -2,7 +2,8 @@
 // Checks a compiled binary end to end against the fake runtime, in a temporary home (FORK.md §3.5):
 // - Claude Code's files in that home (~/.claude/CLAUDE.md, ~/.claude/skills) never reach the model, while the
 //   project's AGENTS.md does;
-// - with `cavcode run --auto` the model's write outside the project is refused and its write inside is made.
+// - with `cavcode run --auto` the model's writes outside the project are refused, through the write tool and through
+//   shell commands (a redirection, tee, cp, sh -c), and its writes inside are made.
 // check-build runs it on the binary it builds.
 //   bun cavcode/script/check-safety.ts <cavcode binary>
 import fs from "fs"
@@ -15,7 +16,17 @@ export function checkSafety(binary: string) {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cavcode-safety-")))
   try {
     const project = path.join(home, "project")
-    const outside = path.join(home, "outside", "x.txt")
+    const outsideDir = path.join(home, "outside")
+    const shell = (command: string) => ({ name: "shell", arguments: { command } })
+    const steps = [
+      { name: "write", arguments: { path: path.join(outsideDir, "x.txt"), content: "outside\n" } },
+      shell(`echo -n "outside" > ${path.join(outsideDir, "redirect.txt")}`),
+      shell("echo x | tee $HOME/outside/tee.txt"),
+      shell("echo x > copy.txt && cp copy.txt ~/outside/cp.txt"),
+      shell("sh -c 'echo x > ~/outside/sh.txt'"),
+      { name: "write", arguments: { path: "inside.txt", content: "inside\n" } },
+      shell("echo inside > inside-shell.txt"),
+    ]
     const log = path.join(home, "chat.jsonl")
     fs.mkdirSync(path.join(home, ".claude", "skills", "claude-only"), { recursive: true })
     fs.writeFileSync(path.join(home, ".claude", "CLAUDE.md"), "CLAUDE-HOME-MARKER\n")
@@ -23,7 +34,7 @@ export function checkSafety(binary: string) {
       path.join(home, ".claude", "skills", "claude-only", "SKILL.md"),
       "---\nname: claude-only\ndescription: CLAUDE-SKILL-MARKER\n---\n\nCLAUDE-SKILL-MARKER\n",
     )
-    fs.mkdirSync(path.dirname(outside), { recursive: true })
+    fs.mkdirSync(outsideDir, { recursive: true })
     fs.mkdirSync(project)
     fs.writeFileSync(path.join(project, "AGENTS.md"), "AGENTS-PROJECT-MARKER\n")
     Bun.spawnSync(["git", "init", "-q"], { cwd: project })
@@ -63,7 +74,7 @@ export function checkSafety(binary: string) {
       CAVCODE_DISABLE_UPDATE_CHECK: "1",
       CAVCODE_API_URL: "http://127.0.0.1:9",
       FAKE_MESH_INSTALLED: "tiny-test",
-      FAKE_MESH_OUTSIDE: outside,
+      FAKE_MESH_STEPS: JSON.stringify(steps),
       FAKE_MESH_CHAT_LOG: log,
     }
     for (const name of ["CAVCHAT_RUNTIME_DIR", "CAVCODE_MODELS_DIR", "CAVCODE_HUB_URL", "CAVCODE_MESH_URL"])
@@ -88,8 +99,9 @@ export function checkSafety(binary: string) {
     } catch {}
     const chats = fs.existsSync(log) ? fs.readFileSync(log, "utf8") : ""
     const failures = [
-      fs.existsSync(outside) && "the write outside the project was made",
-      !fs.existsSync(path.join(project, "inside.txt")) && "the write inside the project was not made",
+      fs.readdirSync(outsideDir).length > 0 && `writes outside the project were made: ${fs.readdirSync(outsideDir)}`,
+      !fs.existsSync(path.join(project, "inside.txt")) && "the write tool's write inside the project was not made",
+      !fs.existsSync(path.join(project, "inside-shell.txt")) && "the shell's write inside the project was not made",
       !output.includes("auto-rejecting") && "the run did not say it refused the request",
       !chats.includes("AGENTS-PROJECT-MARKER") && "the project's AGENTS.md did not reach the model",
       chats.includes("CLAUDE-HOME-MARKER") && "~/.claude/CLAUDE.md reached the model",

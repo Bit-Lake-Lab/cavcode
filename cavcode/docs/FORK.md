@@ -31,7 +31,7 @@ differ (runtime folder, catalog file, API level, events).
      the script resolved every conflict with no human input.
 2. **Our code** lives in one top-level folder, `cavcode/`, which is the
    workspace package `@cavcode/cavcode`.
-   - Upstream files are touched only at **14 hook points**, about 30 lines.
+   - Upstream files are touched only at **15 hook points**, about 35 lines.
      Each one carries a `// cavcode:` marker.
    - Everything else uses opencode's own extension points: plugins,
      transforms, policies, RPC, TUI plugins, service config, env, and build
@@ -153,8 +153,9 @@ Rules:
 | H12 | `README.md`                                      | Replaced by ours (credits opencode). The sync rule is "ours wins".                                                                                                                          | —     | 7 / 1                          |
 | H13 | `packages/core/src/permission.ts`                | Import. In `evaluateInput`: an `ask` that `CavcodePermission.needsPerson` names (a path outside the project) returns `required: true` (§3.5).                                               | 2     | —                              |
 | H14 | `packages/tui/src/editor.ts`                     | Import. `connection: CavcodeEditor.connection(discoverEditorConnection)`: never Claude Code's `~/.claude/ide` lock files (§3.5).                                                            | 2     | —                              |
+| H15 | `packages/core/src/shell/permissions.ts`         | Import. After the `cd` directories: `CavcodeShell.written` adds the paths the command writes; when it cannot tell, the request is `*` (§3.5).                                               | 3     | —                              |
 
-Totals: 14 files and about 30 lines of code. Only H2 sits in a file that
+Totals: 15 files and about 35 lines of code. Only H2 sits in a file that
 changes often (about one commit a day). Its hook is in `list()`, which changed
 4 times in 2 months. A changed `list()` still re-applies cleanly with
 `git apply -3` unless the `return { pre, post }` shape itself changes.
@@ -611,6 +612,38 @@ asked nor was refused. Two fixes:
     - An unattended run (automations) denies it unless its own rules allow it.
   - A folder allowed in `permissions` (`external_directory`, `<dir>/*`,
     `allow`) or approved before with "always" never asks.
+- **Shell commands.** A second live check got past the above:
+  - The write tool was refused. The model then ran
+    `echo -n "outside" > ~/outside.txt` in the shell, and it went through.
+  - Upstream's shell check asks for a directory outside the project only for
+    `cd`-like commands. It reads no redirection and no file argument.
+  - H15 adds what `shell/written.ts` finds. Each path resolves like a `cd`
+    target, so one outside the project raises `external_directory`, which H13
+    makes required. It reads every simple command again (upstream splits
+    them):
+    - Output redirections of any command: `>`, `>>`, `>|`, `&>`, `&>>`, `<>`
+      and `>&file`. `/dev/null`, `/dev/std*` and descriptor copies are not
+      writes. Here-document bodies are skipped.
+    - The arguments of any program that may write, and `--opt=`/`key=`
+      values. That is everything but a list of readers (`cat`, `ls`, `grep`,
+      `head`, `echo`, `awk`, `jq`, …). `find` with `-delete` or `-exec`,
+      `sed -i` and `sort -o` count as writers.
+    - `~` and `$HOME` are expanded. `sh -c`/`bash -c`/`zsh -c` and `eval`
+      are read through, up to three levels.
+    - When it cannot tell, the request is `*`, which only a rule allowing
+      every directory settles: `--auto` refuses, the interface asks. That
+      covers a target or a writer's argument that starts with a variable or
+      a command substitution (`> $DIR/x`, `"$f"`, `$(pwd)/y`), `~user`,
+      `sh -c "$X"`, and `xargs` feeding a writer.
+  - The choices it makes:
+    - Reads stay as upstream has them: a reader's arguments and input
+      redirections are not checked.
+    - A writer's sources are checked like its destinations, so `cp` from
+      outside into the project asks too.
+    - A loop over `"$f"` asks.
+    - It guards what the command line names. It is not a sandbox: a script, a
+      program or inline code (`python -c`) can still write anywhere.
+    - PowerShell commands are left to upstream.
 - **Proof.**
   - `test/safety.test.ts`, in process: a write outside the project is
     required and refused, the write inside goes through, and a folder allowed
@@ -623,7 +656,12 @@ asked nor was refused. Two fixes:
     - the run says it refused;
     - the project `AGENTS.md` reached the model;
     - neither Claude Code file did.
-  - The unfixed 0.2.0 build fails it on all three counts.
+  - The unfixed 0.2.0 build fails it on all three counts. The build with H13
+    and without H15 fails its shell cases: a redirection, `tee $HOME/…`,
+    `cp … ~/…` and `sh -c '… > ~/…'`.
+  - `test/shell-written.test.ts` covers the reader. `test/safety.test.ts`
+    runs the same shell cases plus `> $VAR/…`, and a shell write inside the
+    project that goes through.
 
 ---
 
