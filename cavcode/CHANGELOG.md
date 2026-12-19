@@ -1,5 +1,22 @@
 # CavCode releases
 
+## Unreleased
+
+- Report a bug, a problem or an idea to Bit Lake Lab Support from CavCode:
+  `cavcode issue` in the terminal, `/issue` in the interface (also in the
+  `/account` menu). You get a ticket number and a private link to follow it;
+  replies come by email.
+  - `cavcode issue` asks for what is missing, shows everything it will send
+    and asks first. `--type`, `--title`, `--message` (or `--message-file`,
+    `-` for standard input), `--image` (up to 5 screenshots), `--log` (recent
+    log lines, home folder as `~`, secrets redacted), `--dry-run`, `--yes` and
+    `--json` make it scriptable.
+  - It works signed out too, with your name and email, so a sign-in problem can
+    be reported: the interface's sign-in dialog offers `Report a problem`.
+  - Each report says which CavCode, system, terminal, model runtime and model
+    it comes from. It never includes prompts, chats, code, file paths or
+    project names.
+
 ## 0.2.1
 
 - `cavcode` works right after installing, in the same terminal and in the

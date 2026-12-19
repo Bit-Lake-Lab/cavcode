@@ -73,6 +73,7 @@ message).
 | `cavcode remote on`                                                            | Let the CavChat apps of your account reach this computer; run in a project folder, it also offers that project to the apps                                           |
 | `cavcode remote off`                                                           | Turn remote access off and disconnect every device                                                                                                                   |
 | `cavcode remote status`                                                        | Show remote access, this computer's key fingerprint and the connected devices with theirs                                                                            |
+| `cavcode issue`                                                                | Report a bug, a problem or an idea to Bit Lake Lab Support; asks first ([Reporting an issue](#reporting-an-issue))                                                   |
 | `cavcode upgrade [<version>]`                                                  | Install the latest (or that) release. Alias `update`                                                                                                                 |
 | `cavcode uninstall [--purge] [-f]`                                             | Remove CavCode, keeping sessions, settings and the account unless `--purge`; models always stay (CavChat shares them); `-f` skips the confirmation                   |
 | `cavcode debug paths`                                                          | Show the data, config, cache and state directories                                                                                                                   |
@@ -82,8 +83,8 @@ message).
 | `cavcode stats`, `cavcode mini`, `cavcode acp`, `cavcode serve`, `cavcode api` | As in opencode                                                                                                                                                       |
 
 `cavcode run`, `cavcode remote on` and the interface need a signed-in account
-(once; after that local work needs no network). `cavcode models` works
-without one.
+(once; after that local work needs no network). `cavcode models` and
+`cavcode issue` work without one.
 
 Not in CavCode: `cavcode auth` (provider logins), `cavcode plugin`, `cavcode
 pair`, `cavcode machine`, `cavcode github`, `cavcode web`.
@@ -96,12 +97,69 @@ pair`, `cavcode machine`, `cavcode github`, `cavcode web`.
 | `/models`                                 | Switch between downloaded models (opencode's)                      |
 | `/remote`                                 | Turn remote access on or off, see the devices and key fingerprints |
 | `/account` (aliases `/login`, `/logout`)  | Account menu: remote access, models, account page, help, sign out  |
+| `/issue [<title>]` (alias `/report`)      | Report an issue to Bit Lake Lab Support (also in `/account`)       |
 
 `/connect`, `/usage` and `/pair` are not available. The home screen footer
 shows the account (`● name@example.com` or `○ not signed in`) and
 `no model · /download` until a model is downloaded, and `↓ <model> 42%` while a
 model downloads, whether the download started in CavCode or in CavChat. With
 remote access on, both footers show `◉ Remote on` (`◉ Remote on · 2 devices`).
+
+## Reporting an issue
+
+`cavcode issue` and `/issue` send a ticket to Bit Lake Lab Support
+(`https://support.bitlakelab.com`). The answer is a ticket number and a private
+link to follow it; replies go to the reporter's email.
+
+```bash
+cavcode issue                                             # asks for the type, title and description
+cavcode issue --type feature --title "Pick the model per project" --message "…"
+cavcode issue --title "Crash on start" --message-file notes.txt --image shot.png --log
+cavcode issue --title "…" --message-file - --yes < notes.txt         # no questions (signed out: add --name and --email)
+```
+
+| Flag                                                       | Effect                                                                                                                                                                                                          |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--type`, `-t <bug\|problem\|feature\|question\|feedback>` | The kind of report (default `bug`)                                                                                                                                                                              |
+| `--title <text>`                                           | A short summary, at most 160 characters                                                                                                                                                                         |
+| `--message`, `-m <text>`                                   | The description, at most 8000 characters                                                                                                                                                                        |
+| `--message-file <path\|->`                                 | Read the description from a file, or from standard input with `-`                                                                                                                                               |
+| `--image <path>`                                           | Attach a PNG, JPEG or WebP image of at most 2 MB; repeat for up to 5. It is sent as `image-1.png` and so on, never under its own name                                                                           |
+| `--log`                                                    | Append the last 200 lines of CavCode's log under a `Log` heading, at most 6000 characters, with the home folder shown as `~` and secrets redacted                                                               |
+| `--name <name>`, `--email <address>`                       | Who you are when you are not signed in; the reply goes to that address. Signed in, the account is used and these are ignored                                                                                    |
+| `--dry-run`                                                | Print exactly what would be sent (address, headers, the ticket as JSON, the images) and send nothing                                                                                                            |
+| `--yes`, `-y`                                              | Send without asking for confirmation                                                                                                                                                                            |
+| `--json`                                                   | Print JSON: `{"reference", "number", "link", "id"}`, or `{"error": {"code", "message"}}` with exit code 1. It asks nothing, so it needs `--title`, `--message` (or `--message-file`) and `--yes` or `--dry-run` |
+
+- In a terminal it asks for what is missing (the type when the title or the
+  description is missing, the title, the description, and the name and email
+  when not signed in), shows everything that will be sent and asks
+  `Send this report?`. Without a terminal it needs `--title`, `--message` (or
+  `--message-file`) and `--yes`, and `--name` and `--email` when not signed in.
+- Signed in, the report is sent as the account (with a fresh sign-in token,
+  and the account's name and email); signed out it is anonymous, with the name
+  and email given. If Bit Lake Lab Support cannot verify the sign-in even with
+  a renewed token, CavCode says so and sends the report with the account's
+  name and email, not tied to the account. Someone who cannot sign in can
+  still report, also from the interface: the `CavCode needs your account`
+  dialog offers `Report a problem`.
+- One report per 30 seconds from a computer (the CLI and the interface
+  together); Bit Lake Lab Support takes up to 20 an hour from each person.
+- `/issue` opens one dialog with the type, the title, the description, an
+  `Include recent log lines` switch (off by default), the name and email when
+  not signed in, and the details listed below. Sending shows a toast with the
+  ticket number and its private link; a refusal shows at the top of the
+  dialog, and Esc keeps the draft until the next `/issue`.
+
+Every report carries these details, and nothing else about the computer: the
+CavCode version (`cavcode_version`, also as the app version), `os`,
+`os_version`, `arch`, `runtime` (the version of the model runtime in use, or the
+bundled one when it is not running), `model` (the model in use, or `none`),
+`terminal`, `shell` (its name only), `locale`, `remote` (`on`/`off`),
+`signed_in` (`true`/`false`) and `source` (`cli` or `tui`), plus the user agent
+`CavCode/<version> (<os> <arch>)`. Prompts, chats, code, file paths and project
+names are never sent; the log, only with `--log` or the switch, may name files
+under `~`.
 
 ## Models shared with CavChat
 
@@ -230,6 +288,10 @@ Answering "always" in the interface does the same for that folder.
 | No model fits this computer                                  | `No models are available for this computer yet.`                                                                                      |
 | Removing a model (CLI, without a terminal)                   | `CavChat uses <model> too, and removing it removes it there as well. Use --force to remove it without asking.`                        |
 | Removing a model (interface)                                 | dialog `Remove <model>?` with `CavChat uses it too: it is removed there as well. This frees <size>. You can download it again later.` |
+| Report sent                                                  | `Sent. Bit Lake Lab Support opened ticket <reference>.` and `Follow it here (a private link, keep it to yourself): <link>`            |
+| A second report within 30 seconds                            | `Wait <n> seconds: a report was just sent from this computer.`                                                                        |
+| Reporting without a terminal and without `--yes`             | `Use --yes to send without an interactive terminal, or --dry-run to see what would be sent.`                                          |
+| Reporting signed out without `--name`/`--email`, no terminal | `Not signed in: give --name and --email so the reply can reach you, or sign in with: cavcode login`                                   |
 
 ## Signing
 

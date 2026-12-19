@@ -6,6 +6,7 @@ import { createSignal, Show } from "solid-js"
 import { AccountLink } from "../account/link"
 import { AccountSession } from "../account/session"
 import { Brand } from "../brand"
+import { report } from "./issue"
 import { account, refreshAccount } from "./state"
 
 type Phase =
@@ -98,6 +99,7 @@ export async function requireSignIn(context: Plugin.Context) {
       title: "CavCode needs your account",
       options: [
         { title: "Sign in", value: "signin", description: "Opens the sign-in page in your browser" },
+        { title: "Report a problem", value: "issue", description: "Cannot sign in? Tell Bit Lake Lab Support" },
         { title: "Quit CavCode", value: "quit" },
       ],
     })
@@ -105,6 +107,7 @@ export async function requireSignIn(context: Plugin.Context) {
       context.keymap.dispatch("app.exit")
       return false
     }
+    if (choice === "issue") await report(context)
   }
   return true
 }
@@ -119,6 +122,7 @@ async function showAccount(context: Plugin.Context) {
       { title: "Download models", value: "download" },
       { title: "Account page", value: "web", description: Brand.web },
       { title: "Help", value: "help", description: Brand.docs },
+      { title: "Report an issue", value: "issue", description: "To Bit Lake Lab Support" },
       { title: "Sign out", value: "signout" },
     ],
   })
@@ -126,6 +130,7 @@ async function showAccount(context: Plugin.Context) {
   if (choice === "download") context.keymap.dispatch("cavcode.download")
   if (choice === "web") openUrl(`${Brand.web}/account`).catch(() => {})
   if (choice === "help") openUrl(Brand.docs).catch(() => {})
+  if (choice === "issue") context.keymap.dispatch("cavcode.issue")
   if (choice === "signout") {
     const sure = await context.ui.dialog.confirm({
       title: "Sign out",

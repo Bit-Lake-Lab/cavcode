@@ -71,4 +71,12 @@ export const Paths = {
   get remote() {
     return path.join(Global.Path.state, "remote.json")
   },
+  /** CavCode's own log files (upstream's log directory). */
+  get log() {
+    return Global.Path.log
+  },
+  /** When this computer last sent a report to Bit Lake Lab Support, so the CLI and the TUI send one per 30 s. */
+  get supportState() {
+    return path.join(Global.Path.state, "support.json")
+  },
 }

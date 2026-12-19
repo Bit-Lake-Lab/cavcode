@@ -332,8 +332,9 @@ cavcode/                         workspace package @cavcode/cavcode (deps: works
     account/                     CavChat integration (device link, Identity Toolkit, refresh, heartbeat), API client
     remote/                      relay socket, cavcode-remote/1 crypto, tunnel, route allowlist
     updater/                     Updater.Service for our release API
-    tui/                         TUI plugins: /download, /remote, first-run, status slot, account notices
-    cli/                         models, login/logout/whoami, remote, upgrade/uninstall handlers
+    tui/                         TUI plugins: /download, /remote, /issue, first-run, status slot, account notices
+    cli/                         models, login/logout/whoami, remote, issue, upgrade/uninstall handlers
+    support/                     reports to Bit Lake Lab Support: details, redaction, ticket, client (§7.1)
     skills/                      cavcode docs skill (credits opencode); replaces upstream's opencode/report skills
   build/
     hooks.ts                     CavcodeBuild.binary/plugins/define
@@ -577,6 +578,8 @@ but with a dynamic endpoint:
    - The query log must stay within: `cavchat-api.bitlakelab.com`,
      `identitytoolkit.googleapis.com`, `securetoken.googleapis.com`,
      `cavchat-models.bitlakelab.com` (the Mesh), and the R2 download host.
+   - `support.bitlakelab.com` is called only when the person sends a report
+     (`cavcode issue`, `/issue`, §7.1), so the script never sees it.
 4. **`hosts.lock`.** `strings` over the binary, keeping URL hosts. Some
    upstream code stays bundled but unreachable, for example the
    `opencode.ai/inference` strings in `ai/src/providers/opencode.ts`. So this
@@ -866,6 +869,58 @@ commands are dropped and reported):
     are ignored (remote is off until the network returns), and an expired
     token does not block prompts.
   - Only an _online_ revocation signs the user out.
+
+### 7.1 Reporting an issue (since 0.2.2)
+
+`cavcode issue` and `/issue` send a ticket to Bit Lake Lab Support, the
+company's ticket desk, through its widget endpoint
+(`POST https://support.bitlakelab.com/api/widget/v1/tickets`, the desk's
+`docs/INTEGRATION.md`). The user-facing surface is in [`cli.md`](cli.md)
+("Reporting an issue").
+
+- **Product key.** The product "CavCode" is registered in the desk with native
+  clients and anonymous reports allowed. Only its public key (`pk_…`) is in the
+  binary (`Brand.supportDesk`); it names the product and proves nothing. The
+  server secret (`psk_…`) never goes into CavCode. An empty key turns
+  reporting off with a message. `CAVCODE_SUPPORT_URL` and
+  `CAVCODE_SUPPORT_KEY` point tests at a fake; a built binary ignores them.
+- **Identity.** Signed in, the request carries `X-Firebase-Token` with a fresh
+  ID token of the account (Firebase project `cavchat-2a2ed`) and the desk takes
+  the reporter from it. The account's name and email always go in `reporter`
+  too: an ID token may carry no email, and the desk then answers 400
+  `reporter.email`. A token the desk refuses (401 `firebase.token_invalid`) is
+  renewed once; when the renewed one is refused too, the person is told (a
+  note in the CLI, the result toast in the TUI) and the report goes without a
+  token. Signed out (or with the session ended), the report is anonymous with
+  the name and email given, so a person who cannot sign in can still report.
+  The ticket's `locale` is `es` for Spanish speakers and `en` for everyone
+  else.
+- **Details.** `context.appVersion`, `context.userAgent`
+  (`CavCode/<version> (<os> <arch>)`) and twelve `metadata` entries (cli.md
+  lists them). Nothing about the work: no prompts, chats, code, paths or
+  project names. The log (`--log`, the dialog's switch) is the only free text
+  CavCode adds: the last 200 lines, home folder as `~`, credentials, emails and
+  long random strings redacted, at most 6000 characters, and it gives way
+  first when the description would pass 8000.
+- **Limits.** The desk's (subject 160, description 8000, at most 20 metadata
+  entries with keys of 40 and values of 300 characters, app version 60, user
+  agent 400, 5 images of 2 MB; CavCode sends PNG, JPEG or WebP) are checked
+  before sending, so a refusal is a clear message. Images travel as
+  `image-<n>.<ext>`, never under their own names. One report per 30 s per
+  computer (`<state>/support.json`), across the CLI and the TUI; the desk
+  itself takes 20 an hour per reporter and answers 429 past that.
+- **Code.** `cavcode/src/support/` is one module both front ends use, in
+  steps: `details` (what is sent about CavCode and the computer), `identity`
+  (account or anonymous), `report` (builds and checks the ticket, and
+  `preview` describes it for the confirmation and `--dry-run`), `client` (the
+  request, JSON or multipart with a `ticket` part and `images` parts, timeouts
+  of 30 s or 90 s with images, problem+json answers mapped to messages), and
+  `guard`. The CLI is `cavcode/src/cli/issue.ts`; the TUI plugin
+  `cavcode/src/tui/issue.tsx` builds its dialog from the plugin API's select
+  and prompt dialogs, so it needs no hook.
+- **Tests.** `test/support.test.ts` (limits, redaction, images, details,
+  identity, the request, the messages) and `test/issue.test.ts` (the command
+  run as a program against `test/fake/support.ts`, a stand-in for the desk).
 
 ---
 
