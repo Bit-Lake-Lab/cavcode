@@ -25,7 +25,7 @@ import {
   toBase64url,
 } from "./crypto"
 import type { PathKind } from "./direct/protocol"
-import { type DirectOptions, DirectService, environmentOptions } from "./direct/service"
+import { type DirectOptions, DirectService } from "./direct/service"
 import type { Timer } from "./direct/clock"
 import { RelayChannel } from "./relay-channel"
 import { RemoteSession, type SessionContext, type SessionDevice } from "./session"
@@ -143,7 +143,7 @@ export class RemoteHost {
   constructor(private readonly options: HostOptions) {
     this.log = options.log ?? (() => {})
     this.local = localAPI(options.port, options.password)
-    this.direct = new DirectService({ ...environmentOptions(), log: this.log, ...options.direct })
+    this.direct = new DirectService({ log: this.log, ...options.direct })
     this.context = {
       local: this.local,
       checks: { projects: () => this.projects() },

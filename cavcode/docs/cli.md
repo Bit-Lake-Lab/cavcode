@@ -216,10 +216,12 @@ picks up a new relay connection without a resync.
 - Only an app signed in to the same account can connect: the app receives a
   one-time secret through the encrypted relay channel and must prove it on
   the direct connection; anything else is closed without an answer.
-- CavCode listens on a random TCP port, only while an app is setting up a
-  direct connection, and only takes connections from private networks
-  (home and office networks, link-local, Tailscale-style `100.64.0.0/10`,
-  IPv6 ULA). A firewall may ask to allow it the first time.
+- CavCode listens on a random TCP port, only on this computer's private
+  addresses (home and office networks, link-local, Tailscale-style
+  `100.64.0.0/10`, IPv6 ULA; not those of containers or virtual machines),
+  only while an app is setting up a direct connection, and only takes
+  connections from private networks. A firewall may ask to allow it the
+  first time.
 - `cavcode remote status` shows each device's path under `PATH`: `relay`,
   `direct · this network`, or `… · relay lost, waiting` while it waits for
   the relay. `/remote` shows the same next to each device.

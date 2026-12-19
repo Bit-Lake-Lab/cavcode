@@ -69,7 +69,7 @@ const host = new RemoteHost({
   password,
   name: "Test Mac",
   log: (line) => logs.push(line),
-  direct: { candidates: async (port) => [{ host: "127.0.0.1", port }], timing: { grace: 1_500 } },
+  direct: { addresses: async () => [{ host: "127.0.0.1", bind: "127.0.0.1" }], timing: { grace: 1_500 } },
 })
 let running: Promise<void>
 

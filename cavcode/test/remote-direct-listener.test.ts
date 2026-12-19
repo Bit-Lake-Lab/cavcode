@@ -1,14 +1,17 @@
 // The LAN listener (DIRECT.md §1 rule 5, §3.5) over real TCP on loopback: which sources it takes, the handshake and
-// its deadline, the limit of connections in handshake, the per-address throttle, and the addresses an offer lists.
+// its deadline, the limits of connections in handshake, the per-source throttle, and the addresses an offer lists and
+// the listener binds.
 import { afterEach, expect, test } from "bun:test"
 import net from "net"
 import os from "os"
 import {
   canonicalAddress,
+  fixedAddresses,
   isAllowedSource,
   isCandidateAddress,
-  lanCandidates,
-  fixedCandidates,
+  isVirtualInterface,
+  lanAddresses,
+  sourceKey,
 } from "../src/remote/direct/address"
 import type { Verified } from "../src/remote/direct/connection"
 import { FrameSealer } from "../src/remote/direct/frames"
@@ -16,7 +19,6 @@ import { connectionKeys, randomBytes } from "../src/remote/direct/keys"
 import { LanListener } from "../src/remote/direct/listener"
 import { type Offer, type OfferOwner, OfferRegistry } from "../src/remote/direct/offers"
 import { encodePathPreamble } from "../src/remote/direct/preamble"
-import { environmentOptions } from "../src/remote/direct/service"
 import { Throttle } from "../src/remote/direct/throttle"
 import { FakeClock } from "./lib/direct"
 
@@ -58,16 +60,17 @@ test("only loopback, private, link-local, CGNAT and ULA sources may connect", ()
   expect(isAllowedSource(undefined)).toBe(false)
 })
 
+const info = (address: string, internal = false): os.NetworkInterfaceInfo =>
+  address.includes(":")
+    ? { address, netmask: "", family: "IPv6", mac: "", internal, cidr: null, scopeid: 0 }
+    : { address, netmask: "", family: "IPv4", mac: "", internal, cidr: null }
+
 test("offers list private, CGNAT, link-local IPv4 and ULA addresses only, default route first, at most 8", async () => {
   for (const address of ["192.168.0.62", "10.0.0.1", "100.100.1.1", "169.254.1.1", "fd00::5"])
     expect(isCandidateAddress(address), address).toBe(true)
   for (const address of ["127.0.0.1", "fe80::1", "8.8.8.8", "2001:db8::2", "::1", "localhost"])
     expect(isCandidateAddress(address), address).toBe(false)
-  const info = (address: string, internal = false): os.NetworkInterfaceInfo =>
-    address.includes(":")
-      ? { address, netmask: "", family: "IPv6", mac: "", internal, cidr: null, scopeid: 0 }
-      : { address, netmask: "", family: "IPv4", mac: "", internal, cidr: null }
-  const candidates = await lanCandidates(50731, {
+  const addresses = await lanAddresses({
     interfaces: () => ({
       lo0: [info("127.0.0.1", true)],
       bridge0: [info("169.254.7.7")],
@@ -77,30 +80,63 @@ test("offers list private, CGNAT, link-local IPv4 and ULA addresses only, defaul
     }),
     defaultRoute: async () => "192.168.0.62",
   })
-  expect(candidates.slice(0, 3)).toEqual([
-    { host: "fd8a::1", port: 50731 },
-    { host: "192.168.0.62", port: 50731 },
-    { host: "100.101.102.103", port: 50731 },
+  // Each address is listened on itself.
+  expect(addresses.slice(0, 3)).toEqual([
+    { host: "fd8a::1", bind: "fd8a::1" },
+    { host: "192.168.0.62", bind: "192.168.0.62" },
+    { host: "100.101.102.103", bind: "100.101.102.103" },
   ])
-  expect(candidates).toHaveLength(8)
+  expect(addresses).toHaveLength(8)
   // Link-local IPv4 only works on the same link: it goes last, here past the limit.
-  expect(candidates.map((candidate) => candidate.host)).not.toContain("169.254.7.7")
-  const few = await lanCandidates(9, {
+  expect(addresses.map((address) => address.host)).not.toContain("169.254.7.7")
+  const few = await lanAddresses({
     interfaces: () => ({ bridge0: [info("169.254.7.7")], en0: [info("192.168.0.62")] }),
     defaultRoute: async () => undefined,
   })
-  expect(few.map((candidate) => candidate.host)).toEqual(["192.168.0.62", "169.254.7.7"])
+  expect(few.map((address) => address.host)).toEqual(["192.168.0.62", "169.254.7.7"])
   expect(canonicalAddress("::ffff:10.0.0.1")).toBe("10.0.0.1")
   expect(canonicalAddress("[FD00::1%en0]")).toBe("fd00::1")
-  // The development override: loopback and the emulator's alias of it are fine, host names and public or link-local
-  // IPv6 addresses are not.
-  expect(fixedCandidates("127.0.0.1, nope, ::1, 10.0.2.2, 8.8.8.8, fe80::1, localhost, 10.0.2.2", 9)).toEqual([
-    { host: "127.0.0.1", port: 9 },
-    { host: "::1", port: 9 },
-    { host: "10.0.2.2", port: 9 },
+})
+
+test("containers' and virtual machines' interfaces are never offered; VPNs and Tailscale are", async () => {
+  for (const name of ["docker0", "br-1a2b3c", "veth12ab", "virbr0", "vmnet8", "vboxnet0", "vnic0", "lxcbr0", "lxdbr0"])
+    expect(isVirtualInterface(name), name).toBe(true)
+  for (const name of ["cni0", "podman0", "bridge100", "bridge101", "vEthernet (WSL)", "VMware Network Adapter VMnet8"])
+    expect(isVirtualInterface(name), name).toBe(true)
+  for (const name of ["en0", "en5", "eth0", "wlan0", "wlp3s0", "utun3", "tailscale0", "bridge0", "Wi-Fi", "Ethernet"])
+    expect(isVirtualInterface(name), name).toBe(false)
+  const addresses = await lanAddresses({
+    interfaces: () => ({
+      docker0: [info("172.17.0.1")],
+      bridge100: [info("192.168.64.1")],
+      vboxnet0: [info("192.168.56.1")],
+      tailscale0: [info("100.101.102.103")],
+      en0: [info("192.168.0.62")],
+    }),
+    defaultRoute: async () => "192.168.0.62",
+  })
+  expect(addresses.map((address) => address.host)).toEqual(["192.168.0.62", "100.101.102.103"])
+})
+
+test("the development addresses: IPs only; the emulator's alias is listened on loopback, the computer's on itself", () => {
+  const local = () => ({ lo0: [info("127.0.0.1", true), info("::1", true)], en0: [info("192.168.0.62")] })
+  expect(
+    fixedAddresses("127.0.0.1, nope, ::1, 10.0.2.2, 8.8.8.8, fe80::1, localhost, 192.168.0.62, 10.0.2.2", local),
+  ).toEqual([
+    { host: "127.0.0.1", bind: "127.0.0.1" },
+    { host: "::1", bind: "::1" },
+    { host: "10.0.2.2", bind: "127.0.0.1" },
+    { host: "192.168.0.62", bind: "192.168.0.62" },
   ])
-  expect(environmentOptions({ CAVCODE_DIRECT_PORT: "8788" }).port).toBe(8788)
-  expect(environmentOptions({ CAVCODE_DIRECT_PORT: "99999" }).port).toBeUndefined()
+})
+
+test("handshakes and failures are counted per IPv4 address and per IPv6 /64", () => {
+  expect(sourceKey("192.168.0.9")).toBe("192.168.0.9")
+  expect(sourceKey("::ffff:192.168.0.9")).toBe("192.168.0.9")
+  expect(sourceKey("fd8a:99b1:11de:d101::1")).toBe(sourceKey("fd8a:99b1:11de:d101:aaaa:bbbb:cccc:dddd"))
+  expect(sourceKey("fd8a:99b1:11de:d101::1")).toBe("fd8a:99b1:11de:d101::/64")
+  expect(sourceKey("fd8a:99b1:11de:d102::1")).not.toBe(sourceKey("fd8a:99b1:11de:d101::1"))
+  expect(sourceKey("fe80::1%en0")).toBe("fe80:0:0:0::/64")
 })
 
 test("ten failures within a minute refuse an address for a minute", () => {
@@ -130,7 +166,13 @@ afterEach(() => {
   for (const listener of listeners.splice(0)) listener.stop()
 })
 
-function setup(options: { allowed?: (address: string | undefined) => boolean; handshakes?: number } = {}) {
+function setup(
+  options: {
+    allowed?: (address: string | undefined) => boolean
+    handshakes?: number
+    handshakesPerSource?: number
+  } = {},
+) {
   const clock = new FakeClock()
   const offers = new OfferRegistry<OfferOwner>({ clock })
   const accepted: { offer: Offer<OfferOwner>; verified: Verified }[] = []
@@ -142,6 +184,7 @@ function setup(options: { allowed?: (address: string | undefined) => boolean; ha
     throttle,
     allowed: options.allowed,
     handshakes: options.handshakes,
+    handshakesPerSource: options.handshakesPerSource,
   })
   listeners.push(listener)
   return { clock, offers, accepted, listener, throttle }
@@ -172,7 +215,7 @@ function handshakeBytes(offer: Offer<OfferOwner>, options: { tamper?: boolean; s
 
 test("a preamble with an open offer and a frame 0 that opens is verified and handed over", async () => {
   const { offers, accepted, listener } = setup()
-  const port = await listener.start()
+  const port = (await listener.start(["127.0.0.1"])).port
   const offer = offers.create({ id: "s" })
   if (offer === "busy") throw new Error("busy")
   const secret = new Uint8Array(offer.secret)
@@ -198,7 +241,7 @@ test("a preamble with an open offer and a frame 0 that opens is verified and han
 
 test("an unknown offer, a frame that does not open, or garbage closes the socket without an answer", async () => {
   const { offers, accepted, listener } = setup()
-  const port = await listener.start()
+  const port = (await listener.start(["127.0.0.1"])).port
   const offer = offers.create({ id: "s" })
   if (offer === "busy") throw new Error("busy")
   const unknown = await attempt(port, [encodePathPreamble("lan", randomBytes(16), randomBytes(16))])
@@ -217,7 +260,7 @@ test("an unknown offer, a frame that does not open, or garbage closes the socket
 
 test("a handshake that does not finish in 5 seconds is closed", async () => {
   const { clock, offers, listener } = setup()
-  const port = await listener.start()
+  const port = (await listener.start(["127.0.0.1"])).port
   const offer = offers.create({ id: "s" })
   if (offer === "busy") throw new Error("busy")
   const slow = await attempt(port, [encodePathPreamble("lan", offer.id, randomBytes(16))], 100)
@@ -230,8 +273,8 @@ test("a handshake that does not finish in 5 seconds is closed", async () => {
 })
 
 test("at most 16 connections wait in handshake; more are closed at once", async () => {
-  const { listener } = setup({ handshakes: 3 })
-  const port = await listener.start()
+  const { listener } = setup({ handshakes: 3, handshakesPerSource: 16 })
+  const port = (await listener.start(["127.0.0.1"])).port
   const waiting = await Promise.all([1, 2, 3].map(() => attempt(port, [], 100)))
   expect(waiting.every((entry) => !entry.closed)).toBe(true)
   expect(listener.handshaking).toBe(3)
@@ -242,7 +285,7 @@ test("at most 16 connections wait in handshake; more are closed at once", async 
 
 test("an address that fails 10 times in a minute is refused, and sources outside the networks always are", async () => {
   const { offers, listener, throttle } = setup()
-  const port = await listener.start()
+  const port = (await listener.start(["127.0.0.1"])).port
   const offer = offers.create({ id: "s" })
   if (offer === "busy") throw new Error("busy")
   for (let i = 0; i < 10; i++) await attempt(port, [encodePathPreamble("lan", randomBytes(16), randomBytes(16))])
@@ -253,7 +296,7 @@ test("an address that fails 10 times in a minute is refused, and sources outside
   expect(offer.state).toBe("open")
 
   const outside = setup({ allowed: () => false })
-  const outsidePort = await outside.listener.start()
+  const outsidePort = (await outside.listener.start(["127.0.0.1"])).port
   const other = outside.offers.create({ id: "s" })
   if (other === "busy") throw new Error("busy")
   expect((await attempt(outsidePort, handshakeBytes(other).bytes)).closed).toBe(true)
@@ -262,7 +305,7 @@ test("an address that fails 10 times in a minute is refused, and sources outside
 
 test("stopping the listener closes handshakes but not verified connections", async () => {
   const { offers, accepted, listener } = setup()
-  const port = await listener.start()
+  const port = (await listener.start(["127.0.0.1"])).port
   const offer = offers.create({ id: "s" })
   if (offer === "busy") throw new Error("busy")
   const verified = await attempt(port, handshakeBytes(offer).bytes)
@@ -277,4 +320,52 @@ test("stopping the listener closes handshakes but not verified connections", asy
   expect(listener.port).toBeUndefined()
   verified.socket.destroy()
   accepted[0]?.verified.stream.destroy()
+})
+
+test("at most 4 connections from one source wait in handshake", async () => {
+  const { listener } = setup({ handshakesPerSource: 2 })
+  const port = (await listener.start(["127.0.0.1"])).port
+  const waiting = await Promise.all([1, 2].map(() => attempt(port, [], 100)))
+  expect(waiting.every((entry) => !entry.closed)).toBe(true)
+  expect((await attempt(port, [], 300)).closed).toBe(true)
+  for (const entry of waiting) entry.socket.destroy()
+})
+
+test("closing before naming an open offer counts against the source; closing after naming one does not", async () => {
+  const { offers, listener, throttle } = setup()
+  const port = (await listener.start(["127.0.0.1"])).port
+  const offer = offers.create({ id: "s" })
+  if (offer === "busy") throw new Error("busy")
+  for (let i = 0; i < 10; i++) {
+    const entry = await attempt(port, [encodePathPreamble("lan", offer.id, randomBytes(16))], 50)
+    entry.socket.destroy()
+    await Bun.sleep(20)
+  }
+  expect(throttle.refused("127.0.0.1")).toBe(false)
+  for (let i = 0; i < 10; i++) {
+    const entry = await attempt(port, [new Uint8Array([0x43, 0x56])], 50)
+    entry.socket.destroy()
+    await Bun.sleep(20)
+  }
+  expect(throttle.refused("127.0.0.1")).toBe(true)
+})
+
+test("the listener listens only on the addresses asked for, all on one port", async () => {
+  const { listener } = setup()
+  const { port, bound } = await listener.start(["127.0.0.1"])
+  expect([...bound]).toEqual(["127.0.0.1"])
+  // Nothing on the other loopback address: it was not asked for.
+  const refused = await new Promise<boolean>((resolve) => {
+    const socket = net.connect({ host: "::1", port })
+    socket.once("connect", () => (socket.destroy(), resolve(false)))
+    socket.once("error", () => resolve(true))
+  })
+  expect(refused).toBe(true)
+  const more = await listener.start(["::1", "127.0.0.1"])
+  expect(more.port).toBe(port)
+  expect([...more.bound].sort()).toEqual(["127.0.0.1", "::1"])
+  // An address that is not this computer's cannot be listened on, and is left out.
+  const partly = await listener.start(["127.0.0.1", "192.0.2.77"])
+  expect([...partly.bound]).toEqual(["127.0.0.1"])
+  await expect(setup().listener.start(["192.0.2.77"])).rejects.toThrow()
 })

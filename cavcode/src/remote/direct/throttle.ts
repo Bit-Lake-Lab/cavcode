@@ -1,5 +1,6 @@
-// Refuses an address for a while after too many failed handshakes from it (DIRECT.md §1 rule 5). Bounded: it remembers
-// at most `limits.throttleAddresses` addresses and forgets the least recently failing one first.
+// Refuses a source for a while after too many failed handshakes from it (DIRECT.md §1 rule 5). The listener keys it by
+// source (`sourceKey`: an IPv4 address or an IPv6 /64, so rotating addresses within a /64 does not escape it). Bounded:
+// it remembers at most `limits.throttleAddresses` sources and forgets the least recently failing one first.
 import type { Clock } from "./clock"
 import { limits } from "./protocol"
 

@@ -27,7 +27,11 @@ function relayChannel(id: string) {
 function setup(options: { resume?: SessionContext["resume"] } = {}) {
   const clock = new FakeClock()
   const servers: ServerFactory = { listen: async () => ({ port: 50731, close: () => {} }) }
-  const direct = new DirectService({ clock, servers, candidates: async (port) => [{ host: "192.168.0.62", port }] })
+  const direct = new DirectService({
+    clock,
+    servers,
+    addresses: async () => [{ host: "192.168.0.62", bind: "192.168.0.62" }],
+  })
   const requests: string[] = []
   const aborted: string[] = []
   const local: Local = {

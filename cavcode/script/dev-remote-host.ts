@@ -9,12 +9,13 @@
 //                                         [--no-direct] [--project <dir>] [--name <name>]
 //
 // --listen       where the fake API and relay listen (default 127.0.0.1:8787; 0.0.0.0:8787 for phones on the Wi-Fi)
-// --advertise    comma-separated IP addresses the LAN offers list instead of this computer's own (sets
-//                CAVCODE_DIRECT_ADDRESSES): private, 100.64/10, 169.254/16, ULA or loopback; never host names.
-//                10.0.2.2 is the Android emulator's alias of this computer's loopback; 127.0.0.1 suits the iOS
-//                simulator, a desktop app on this computer, or a phone over `adb reverse`
-// --direct-port  a fixed port for the LAN listener instead of a random one (sets CAVCODE_DIRECT_PORT), so it can be
-//                forwarded with `adb reverse tcp:<port> tcp:<port>` or reached through 10.0.2.2
+// --advertise    comma-separated IP addresses the LAN offers list instead of this computer's own: private,
+//                100.64/10, 169.254/16, ULA or loopback; never host names. An address of this computer is listened
+//                on itself; any other is listened on 127.0.0.1, which is where 10.0.2.2 (the Android emulator's alias
+//                of this computer's loopback) and `adb reverse` arrive. 127.0.0.1 suits the iOS simulator, a desktop
+//                app on this computer, or a phone over `adb reverse`
+// --direct-port  a fixed port for the LAN listener instead of a random one, so it can be forwarded with
+//                `adb reverse tcp:<port> tcp:<port>` or reached through 10.0.2.2
 // --no-direct    keep every device on the relay (direct connections off)
 // --project      the project the apps see (default: a new git repository in the throwaway home)
 //
@@ -33,7 +34,7 @@ import path from "path"
 import { home, project as scratchProject } from "../test/lib/home"
 import { startFakeCloud } from "../test/fake/cloud"
 import { startFakeMesh } from "../test/fake/mesh"
-import { defaultRouteAddress, fixedCandidates } from "../src/remote/direct/address"
+import { defaultRouteAddress, fixedAddresses } from "../src/remote/direct/address"
 import { fingerprint, fromBase64url } from "../src/remote/crypto"
 
 function option(name: string) {
@@ -49,18 +50,22 @@ if (!Number.isInteger(listenPort) || listenPort < 0 || listenPort > 65535) throw
 const direct = !process.argv.includes("--no-direct")
 const project = fs.realpathSync(path.resolve(option("project") ?? scratchProject))
 const name = option("name") ?? "CavCode dev host"
+// The direct options go to this host only: a production host reads no address or port overrides.
 const advertise = option("advertise")
-if (advertise) {
-  const usable = fixedCandidates(advertise, 1).map((candidate) => candidate.host)
-  if (!usable.length) throw new Error(`--advertise: no usable IP address in ${advertise}`)
+const addresses = advertise ? fixedAddresses(advertise) : undefined
+if (advertise && addresses) {
+  if (!addresses.length) throw new Error(`--advertise: no usable IP address in ${advertise}`)
   const listed = advertise
     .split(",")
     .map((host) => host.trim())
     .filter(Boolean)
-  if (usable.length < listed.length) console.error(`--advertise: offers list only ${usable.join(", ")}`)
-  process.env.CAVCODE_DIRECT_ADDRESSES = advertise
+  if (addresses.length < listed.length)
+    console.error(`--advertise: offers list only ${addresses.map((address) => address.host).join(", ")}`)
+  for (const address of addresses) console.error(`--advertise: ${address.host} is listened on ${address.bind}`)
 }
-if (option("direct-port")) process.env.CAVCODE_DIRECT_PORT = option("direct-port")
+const directPort = option("direct-port") ? Number(option("direct-port")) : undefined
+if (directPort !== undefined && !(Number.isInteger(directPort) && directPort > 0 && directPort < 65536))
+  throw new Error(`bad --direct-port: ${option("direct-port")}`)
 
 // Only the connection line goes to stdout, so a script can read it; the server's own logs go to stderr.
 const stdout = (line: string) => process.stdout.write(`${line}\n`)
@@ -118,7 +123,11 @@ const host = new RemoteHost({
   password,
   name,
   log: (line) => console.error(`[host] ${line}`),
-  direct: { enabled: direct },
+  direct: {
+    enabled: direct,
+    ...(addresses ? { addresses: async () => addresses } : {}),
+    ...(directPort ? { port: directPort } : {}),
+  },
 })
 const running = host.run(controller.signal)
 
@@ -147,8 +156,8 @@ const announce = async () => {
       host_fingerprint: await fingerprint(fromBase64url(registered.public_key)),
       project,
       direct,
-      advertise: process.env.CAVCODE_DIRECT_ADDRESSES ?? null,
-      direct_port: process.env.CAVCODE_DIRECT_PORT ? Number(process.env.CAVCODE_DIRECT_PORT) : null,
+      advertise: addresses?.map((address) => address.host) ?? null,
+      direct_port: directPort ?? null,
       home,
     }),
   )

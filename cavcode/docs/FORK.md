@@ -86,9 +86,10 @@ differ (runtime folder, catalog file, API level, events).
      `cavcode remote on`.
    - With remote access on, apps on the same network can switch a channel to
      a **direct connection** (`cavcode-path/1`, cavchat-cloud
-     `docs/DIRECT.md`): a TCP listener on a random port, open only while an
-     app sets one up, taking only private sources and only connections that
-     prove a one-time secret sent through the relay channel. On by default;
+     `docs/DIRECT.md`): a TCP listener on a random port, bound only to the
+     private addresses it offers, open only while an offer is open, taking
+     only private sources (at most 4 handshakes from one) and only
+     connections that prove a one-time secret sent through the relay channel. On by default;
      `cavcode remote on --no-direct` or `CAVCODE_REMOTE_DIRECT=0` turns it
      off.
    - The protocol the app follows is in `cavcode/docs/remote-api.md`.

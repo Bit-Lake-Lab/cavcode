@@ -51,11 +51,13 @@ export const limits = {
   candidates: 8,
   /** Connections in handshake at once on the listener (§1 rule 5). */
   handshakes: 16,
-  /** Failed handshakes from one address within `throttleWindow` before it is refused for `throttleBlock`. */
+  /** Of those, from one source: an IPv4 address or an IPv6 /64 (§1 rule 5). */
+  handshakesPerSource: 4,
+  /** Failed handshakes from one source (IPv4 address, IPv6 /64) within `throttleWindow` before it is refused for `throttleBlock`. */
   throttleFailures: 10,
   throttleWindow: 60_000,
   throttleBlock: 60_000,
-  /** Addresses the throttle remembers; the oldest is forgotten beyond this. */
+  /** Sources the throttle remembers; the oldest is forgotten beyond this. */
   throttleAddresses: 1024,
   /** Largest frame plaintext, and the range of a frame's length field (ciphertext and tag) (§3.4). */
   plaintext: 1_048_576,

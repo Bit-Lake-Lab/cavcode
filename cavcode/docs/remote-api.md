@@ -217,24 +217,27 @@ at most one a second per channel, with the path the host writes on.
 
 #### 3.6.1 Connecting
 
-- The host starts its LAN listener with the first offer, on a random TCP port
-  (dual stack), and stops it when no offer is open and no handshake is
-  running, so each offer carries the current port. Established connections
+- The host starts its LAN listener with the first offer, on a random TCP port,
+  listening only on the addresses the offer lists (never on every address),
+  and stops it, closing the handshakes still running, as soon as no offer is
+  open; so each offer carries the current port. Established connections
   outlive the listener.
 - `lan` lists the host's addresses on interfaces with an IPv4 private,
   `100.64/10` or `169.254/16` address, or an IPv6 ULA, never host names, at
-  most 8: the default-route interface first, link-local last. Loopback (and
-  `10.0.2.2` for the Android emulator) only through the testing overrides
-  below.
+  most 8: the default-route interface first, link-local last. Interfaces of
+  containers and virtual machines (Docker, libvirt, VMware, VirtualBox,
+  Parallels, Hyper-V, macOS `bridge100`+) are skipped. Loopback (and
+  `10.0.2.2` for the Android emulator) only on development hosts (below).
 - An offer is single use and expires 60 s after it is sent; a channel has at
   most 4 open. The first connection that proves it wins; any other
   connection with the same offer is closed.
 - The listener takes only private, loopback, link-local, `100.64/10` and ULA
-  sources, at most 16 connections in handshake at once, 5 s to send the
-  37-byte preamble (`CVP1`, `0x01`, offer, conn) and frame 0. A wrong
-  preamble, an unknown or expired offer, or a frame 0 that does not open
-  closes the socket without an answer; 10 such failures from one address in a
-  minute refuse that address for a minute.
+  sources, at most 16 connections in handshake at once and 4 from one source
+  (an IPv4 address or an IPv6 /64), 5 s to send the 37-byte preamble
+  (`CVP1`, `0x01`, offer, conn) and frame 0. A wrong preamble, an unknown or
+  expired offer, a frame 0 that does not open, the deadline, or a close
+  before naming an open offer closes the socket without an answer; 10 such
+  failures from one source in a minute refuse that source for a minute.
 - After frame 0 the host writes its own `path.auth` as frame 0 of its
   direction and then `path.switch {path:"lan", conn}` as its last message on
   the relay: from then on it writes on the connection.
@@ -290,12 +293,11 @@ at most one a second per channel, with the path the host writes on.
   connection, with streams and requests intact (no resync needed). Otherwise
   `{ok:false}` and the new channel is an ordinary one.
 
-**Testing overrides (host).** `CAVCODE_DIRECT_ADDRESSES` (comma-separated IP
-addresses in the ranges above or loopback, such as `127.0.0.1` or the Android
-emulator's `10.0.2.2`; host names are dropped) replaces the addresses in
-offers, and `CAVCODE_DIRECT_PORT` fixes the listener port.
-`cavcode/script/dev-remote-host.ts` sets both from `--advertise` and
-`--direct-port`.
+**Development hosts.** A production host offers only its own addresses and
+reads no override. `cavcode/script/dev-remote-host.ts` passes fixed ones to
+the host it runs: `--advertise` (IP addresses in the ranges above or
+loopback; an address of the computer is listened on itself, any other, such
+as the Android emulator's `10.0.2.2`, on `127.0.0.1`) and `--direct-port`.
 
 ---
 

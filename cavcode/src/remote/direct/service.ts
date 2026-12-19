@@ -1,12 +1,14 @@
 // The host's direct connections, shared by all its sessions for as long as remote access runs: the setting, the
-// offers and the LAN listener, which starts with the first offer and stops when no offer or handshake needs it.
-import { fixedCandidates, lanCandidates } from "./address"
+// offers and the LAN listener, which starts with the first offer and stops as soon as no offer is open (a handshake
+// still running then could not succeed anyway).
+import { type LanAddress, lanAddresses } from "./address"
 import { type Clock, systemClock } from "./clock"
 import type { Verified } from "./connection"
-import { LanListener, type ServerFactory } from "./listener"
+import { LanListener, ListenerStopped, type ServerFactory } from "./listener"
 import { type OfferOwner, OfferRegistry } from "./offers"
 import {
   type LanCandidate,
+  limits,
   type Message,
   offerMessage,
   refusalMessage,
@@ -25,22 +27,15 @@ export interface DirectOptions {
   readonly clock?: Clock
   readonly timing?: Partial<Timing>
   readonly random?: (length: number) => Uint8Array
-  /** The LAN candidates for the listener's port; by default this computer's private addresses. */
-  readonly candidates?: (port: number) => Promise<readonly LanCandidate[]>
-  /** A fixed listener port; by default an ephemeral one. */
+  /**
+   * The addresses offers list and the local address listened on for each; by default this computer's private
+   * addresses on real interfaces, each listened on itself. The dev host passes fixed ones (`fixedAddresses`).
+   */
+  readonly addresses?: () => Promise<readonly LanAddress[]>
+  /** A fixed listener port (the dev host's `--direct-port`); by default an ephemeral one. */
   readonly port?: number
   readonly servers?: ServerFactory
   readonly log?: (message: string) => void
-}
-
-/** Test overrides for checks across devices: `CAVCODE_DIRECT_ADDRESSES` (hosts to offer) and `CAVCODE_DIRECT_PORT`. */
-export function environmentOptions(env: NodeJS.ProcessEnv = process.env): Pick<DirectOptions, "candidates" | "port"> {
-  const hosts = env.CAVCODE_DIRECT_ADDRESSES?.trim()
-  const port = Number(env.CAVCODE_DIRECT_PORT)
-  return {
-    ...(hosts ? { candidates: async (listening: number) => fixedCandidates(hosts, listening) } : {}),
-    ...(Number.isInteger(port) && port > 0 && port < 65536 ? { port } : {}),
-  }
 }
 
 export class DirectService {
@@ -48,7 +43,7 @@ export class DirectService {
   readonly timing: Timing
   readonly offers: OfferRegistry<DirectOwner>
   private readonly listener: LanListener<DirectOwner>
-  private readonly candidates: (port: number) => Promise<readonly LanCandidate[]>
+  private readonly addresses: () => Promise<readonly LanAddress[]>
   private readonly log: (message: string) => void
   private enabled: boolean
 
@@ -57,7 +52,7 @@ export class DirectService {
     this.timing = { ...defaultTiming, ...options.timing }
     this.enabled = options.enabled ?? true
     this.log = options.log ?? (() => {})
-    this.candidates = options.candidates ?? ((port) => lanCandidates(port))
+    this.addresses = options.addresses ?? (() => lanAddresses())
     this.offers = new OfferRegistry<DirectOwner>({
       clock: this.clock,
       random: options.random,
@@ -68,7 +63,6 @@ export class DirectService {
       offers: this.offers,
       clock: this.clock,
       accept: (offer, verified) => offer.owner.adopt(verified),
-      idle: () => this.stopWhenIdle(),
       servers: options.servers,
       port: options.port,
       deadline: this.timing.handshake,
@@ -101,9 +95,15 @@ export class DirectService {
     if (offer === "busy") return refusalMessage("busy")
     let lan: readonly LanCandidate[] = []
     try {
-      lan = await this.candidates(await this.listener.start())
+      const addresses = (await this.addresses()).slice(0, limits.candidates)
+      if (addresses.length) {
+        // Only the addresses offered are listened on, all on one port; one that cannot be bound is not offered.
+        const { port, bound } = await this.listener.start(addresses.map((address) => address.bind))
+        lan = addresses.filter((address) => bound.has(address.bind)).map((address) => ({ host: address.host, port }))
+      }
     } catch (error) {
-      this.log(`direct connections unavailable: ${error instanceof Error ? error.message : error}`)
+      if (!(error instanceof ListenerStopped))
+        this.log(`direct connections unavailable: ${error instanceof Error ? error.message : error}`)
     }
     if (!this.enabled || offer.state !== "open") return refusalMessage(this.enabled ? "unavailable" : "disabled")
     if (!lan.length) {
@@ -119,7 +119,8 @@ export class DirectService {
     this.listener.stop()
   }
 
+  /** No offer open: nothing in handshake can succeed, so the listener and its handshakes close now. */
   private stopWhenIdle() {
-    if (!this.offers.hasOpen() && this.listener.handshaking === 0) this.listener.stop()
+    if (!this.offers.hasOpen()) this.listener.stop()
   }
 }

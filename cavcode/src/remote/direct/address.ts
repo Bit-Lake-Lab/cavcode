@@ -3,7 +3,7 @@
 import dgram from "dgram"
 import net from "net"
 import os from "os"
-import { type LanCandidate, limits } from "./protocol"
+import { limits } from "./protocol"
 
 const bare = (address: string) => address.replace(/%.*$/, "").replace(/^\[|\]$/g, "")
 
@@ -89,6 +89,11 @@ function isDevelopmentCandidate(address: string) {
   return isCandidateAddress(address) || (bytes.length === 4 ? ranges.loopback4(bytes) : ranges.loopback6(bytes))
 }
 
+const isLoopback = (address: string) => {
+  const bytes = parseAddress(address)
+  return !!bytes && (bytes.length === 4 ? ranges.loopback4(bytes) : ranges.loopback6(bytes))
+}
+
 const isLinkLocal4 = (address: string) => {
   const bytes = parseAddress(address)
   return bytes?.length === 4 && ranges.linkLocal4(bytes)
@@ -148,30 +153,76 @@ export const systemAddresses: AddressSources = {
 }
 
 /**
- * The LAN candidates of an offer: this computer's private addresses with the listener's port, the interface of the
- * default route first and IPv4 link-local addresses last (they work only on the same link), at most 8.
+ * Interfaces of containers and virtual machines on this computer (Docker, libvirt, VMware, VirtualBox, Parallels, LXC,
+ * Podman, Hyper-V/WSL, and macOS's vmnet bridges `bridge100`+). Their private addresses mean nothing on the phone's
+ * network, and a different machine there may own the same address, so offers never list them. Real LAN interfaces,
+ * VPNs and Tailscale stay.
  */
-export async function lanCandidates(port: number, sources: AddressSources = systemAddresses): Promise<LanCandidate[]> {
+const virtualInterface =
+  /^(docker|br-|veth|virbr|vmnet|vboxnet|vnic|lxc|lxdbr|cni|podman|cali|flannel|kube)|^bridge1\d\d|vethernet|virtualbox|vmware|hyper-v/i
+
+export function isVirtualInterface(name: string) {
+  return virtualInterface.test(name)
+}
+
+/** One LAN candidate as the host sees it: the address an offer lists, and the local address listened on for it. */
+export interface LanAddress {
+  readonly host: string
+  readonly bind: string
+}
+
+/**
+ * The LAN addresses of an offer: this computer's private addresses on real interfaces, each listened on itself, the
+ * interface of the default route first and IPv4 link-local addresses last (they work only on the same link), at most 8.
+ */
+export async function lanAddresses(sources: AddressSources = systemAddresses): Promise<LanAddress[]> {
   const route = await sources.defaultRoute().catch(() => undefined)
-  const entries = Object.values(sources.interfaces()).map((list) =>
-    (list ?? []).filter((info) => !info.internal && isCandidateAddress(info.address)),
-  )
+  const entries = Object.entries(sources.interfaces())
+    .filter(([name]) => !isVirtualInterface(name))
+    .map(([, list]) => (list ?? []).filter((info) => !info.internal && isCandidateAddress(info.address)))
   const first = entries.findIndex((addresses) => addresses.some((info) => info.address === route))
   if (first > 0) entries.unshift(...entries.splice(first, 1))
   const hosts = [...new Set(entries.flat().map((info) => canonicalAddress(info.address)))]
   const ordered = [...hosts.filter((host) => !isLinkLocal4(host)), ...hosts.filter(isLinkLocal4)]
-  return ordered.slice(0, limits.candidates).map((host) => ({ host, port }))
+  return ordered.slice(0, limits.candidates).map((host) => ({ host, bind: host }))
 }
 
 /**
- * Candidates from a fixed list of addresses (`CAVCODE_DIRECT_ADDRESSES`, for development and tests across devices,
- * e.g. `10.0.2.2` for an Android emulator): IP addresses in the offer ranges or loopback, never host names.
+ * Fixed LAN addresses for development and tests across devices (the dev host's `--advertise`; production hosts never
+ * use them): IP addresses in the offer ranges or loopback, never host names. Loopback and the addresses of this
+ * computer are listened on themselves; any other, such as `10.0.2.2`, the Android emulator's alias of this computer's
+ * loopback, is reached through loopback (the emulator's NAT and `adb reverse` both arrive there), so it is listened on
+ * `127.0.0.1`.
  */
-export function fixedCandidates(hosts: string, port: number): LanCandidate[] {
+export function fixedAddresses(
+  hosts: string,
+  local: () => NodeJS.Dict<os.NetworkInterfaceInfo[]> = () => os.networkInterfaces(),
+): LanAddress[] {
+  const own = new Set(
+    Object.values(local())
+      .flatMap((list) => list ?? [])
+      .map((info) => canonicalAddress(info.address)),
+  )
   const listed = hosts
     .split(",")
     .map((host) => host.trim())
     .filter(isDevelopmentCandidate)
     .map(canonicalAddress)
-  return [...new Set(listed)].slice(0, limits.candidates).map((host) => ({ host, port }))
+  return [...new Set(listed)]
+    .slice(0, limits.candidates)
+    .map((host) => ({ host, bind: own.has(host) || isLoopback(host) ? host : "127.0.0.1" }))
+}
+
+/**
+ * The key under which the listener counts a source's handshakes and failures: the IPv4 address, or the /64 of an IPv6
+ * address (a host owns a whole /64 and can rotate within it at will).
+ */
+export function sourceKey(address: string) {
+  const bytes = parseAddress(address)
+  if (!bytes) return address
+  if (bytes.length === 4) return bytes.join(".")
+  const groups = Array.from({ length: 4 }, (_, index) =>
+    ((bytes[index * 2]! << 8) | bytes[index * 2 + 1]!).toString(16),
+  )
+  return `${groups.join(":")}::/64`
 }
