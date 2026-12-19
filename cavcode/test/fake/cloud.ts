@@ -30,6 +30,8 @@ export interface FakeCloud {
   readonly hosts: Map<string, FakeHost>
   /** Changes what the next `registered` and `opened` list. */
   features: readonly string[]
+  /** The device the relay names in the next `open` (default a Pixel 9 with id `dev_phone`). */
+  device: { readonly id?: string; readonly name: string; readonly platform?: string }
   /** Path reports received, in order. */
   readonly pathReports: { channel: string; path: string }[]
   /** Close codes the relay sent to host sockets, in order. */
@@ -58,6 +60,7 @@ export function startFakeCloud(options: FakeCloudOptions = {}): FakeCloud {
     return entry
   }
   let features = options.features ?? ["path-report"]
+  let device: FakeCloud["device"] = { id: "dev_phone", name: "Pixel 9", platform: "android" }
   const extras = () => ({
     ...(features.length ? { features } : {}),
     ...(options.irohRelays?.length ? { iroh_relays: options.irohRelays } : {}),
@@ -135,7 +138,7 @@ export function startFakeCloud(options: FakeCloudOptions = {}): FakeCloud {
           type: "open",
           channel,
           public_key: message.public_key,
-          device: { id: "dev_phone", name: "Pixel 9", platform: "android" },
+          device,
         }),
       )
       return void ws.send(JSON.stringify({ type: "opened", channel, ...extras() }))
@@ -283,6 +286,12 @@ export function startFakeCloud(options: FakeCloudOptions = {}): FakeCloud {
     },
     set features(next) {
       features = next
+    },
+    get device() {
+      return device
+    },
+    set device(next) {
+      device = next
     },
     pathReports,
     hostCloses,

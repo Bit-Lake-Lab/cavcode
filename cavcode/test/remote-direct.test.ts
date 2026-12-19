@@ -246,6 +246,31 @@ test("a resume with a wrong proof is refused and the new channel works as a new 
   app.close()
 })
 
+test("a resume from another device, or from a device the relay does not name, is refused", async () => {
+  const { app } = await direct()
+  const oldHost = registered().id
+  cloud.restart(1001)
+  await until(() => cloud.hosts.size > 0 && registered().id !== oldHost, "host registered again")
+  // The proof is right, but the relay names another device for the new channel: refused.
+  cloud.device = { id: "dev_tablet", name: "Tablet", platform: "android" }
+  expect(await app.resume(registered().id, registered().public_key)).toEqual({ t: "path.resumed", v: 1, ok: false })
+  app.close()
+
+  const second = await direct()
+  const host = registered().id
+  cloud.device = { id: "dev_phone", name: "Pixel 9", platform: "android" }
+  cloud.restart(1001)
+  await until(() => cloud.hosts.size > 0 && registered().id !== host, "host registered again")
+  cloud.device = { name: "Pixel 9", platform: "android" }
+  expect(await second.app.resume(registered().id, registered().public_key)).toEqual({
+    t: "path.resumed",
+    v: 1,
+    ok: false,
+  })
+  second.app.close()
+  cloud.device = { id: "dev_phone", name: "Pixel 9", platform: "android" }
+})
+
 test("a detached session that is not resumed closes after the grace period", async () => {
   const { app } = await direct()
   const oldHost = registered().id

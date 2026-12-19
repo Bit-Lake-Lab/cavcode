@@ -423,8 +423,8 @@ export class RemoteHost {
     )
     if (!session || !session.resumableBy(offer)!.proves(channel, bytes)) return false
     const { session: _session, path: _path, detached: _detached, ...device } = fresh.device
-    // A resume comes from the device that held the connection.
-    if (session.device.id && device.id && session.device.id !== device.id) return false
+    // A resume comes from the device that held the connection: both must be known, and the same.
+    if (!session.device.id || !device.id || session.device.id !== device.id) return false
     this.sessions.delete(fresh)
     const relay = fresh.surrender()
     return !!relay && session.attach(relay, device)
