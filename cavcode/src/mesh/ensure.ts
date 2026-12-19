@@ -158,7 +158,8 @@ async function start(): Promise<Endpoint> {
       "--listen",
       "127.0.0.1:0",
       "--api-token",
-      randomBytes(32).toString("base64url"),
+      // Hex: a base64url token can begin with "-", which the runtime's argument parser takes for a flag.
+      randomBytes(32).toString("hex"),
       "--require",
       `signed-by ${MeshConfig.signingKey}`,
       "--catalog-key",

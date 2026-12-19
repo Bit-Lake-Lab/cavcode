@@ -87,7 +87,7 @@ test("it starts with the flags of the contract, the same CavChat uses", () => {
   expect(flag(args, "--data-dir")).toBe(Paths.runtime)
   expect(flag(args, "--state-file")).toBe(Paths.runtimeState)
   expect(flag(args, "--listen")).toBe("127.0.0.1:0")
-  expect(flag(args, "--api-token")).toMatch(/^[A-Za-z0-9_-]{43}$/)
+  expect(flag(args, "--api-token")).toMatch(/^[0-9a-f]{64}$/)
   expect(flag(args, "--require")).toBe(`signed-by ${MeshConfig.signingKey}`)
   expect(flag(args, "--catalog-key")).toBe("cavchat/catalog.json")
   expect(flag(args, "--idle-exit")).toBe("900")
