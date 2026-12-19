@@ -152,14 +152,8 @@ try {
   const host = hosts.json?.hosts?.[0]
   check("the app lists this computer", hosts.status === 200 && !!host, `${hosts.status} ${host?.device_name ?? ""}`)
   const hostKey = Buffer.from(host.public_key, "base64url")
-  const shown = crypto
-    .createHash("sha256")
-    .update(hostKey)
-    .digest("hex")
-    .slice(0, 16)
-    .toUpperCase()
-    .match(/.{4}/g)!
-    .join("-")
+  // As the CavChat apps render it: four lowercase groups joined by spaces.
+  const shown = crypto.createHash("sha256").update(hostKey).digest("hex").slice(0, 16).match(/.{4}/g)!.join(" ")
   check("the app's fingerprint matches the CLI's", shown === fingerprint, shown)
 
   client = await connect({ api: API, hostID: host.id, hostPublicKey: host.public_key, idToken: app, sessionId })
@@ -210,7 +204,18 @@ try {
     })
     check("remote: approve it", reply.status === 204 || reply.status === 200, `status ${reply.status}`)
   }
-  for (let i = 0; i < 900 && !idle; i++) await sleep(1000)
+  // The model may run more than one command; approve each request that follows, once, until the turn ends.
+  const replied = new Set(asked ? [asked.id] : [])
+  for (let i = 0; i < 900 && !idle; i++) {
+    for (const event of events)
+      if (event?.type === "permission.asked" && event.data?.sessionID === sid && !replied.has(event.data.id)) {
+        replied.add(event.data.id)
+        await client.request("POST", `/api/session/${sid}/permission/${event.data.id}/reply`, undefined, {
+          decision: "once",
+        })
+      }
+    await sleep(1000)
+  }
   check("remote: the turn finishes", idle?.type === "session.execution.succeeded", idle?.type ?? "no end event")
   const kinds = new Set(events.map((event) => event?.type))
   check(
