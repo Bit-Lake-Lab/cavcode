@@ -30,7 +30,16 @@ export const ProviderPlugin = define({
         provider.name = "CavCode"
         provider.activation = "enabled"
         provider.package = "@opencode/ai/providers/openai-compatible"
-        provider.settings = { baseURL: placeholder, provider: providerID, apiKey: "cavcode" }
+        provider.settings = {
+          baseURL: placeholder,
+          provider: providerID,
+          apiKey: "cavcode",
+          // A first request waits while the runtime loads the model (a minute or more for the large ones, longer on a
+          // slow CPU), so no request, header or chunk timeout cuts it off; the user can still interrupt.
+          timeout: false,
+          headerTimeout: false,
+          chunkTimeout: false,
+        }
         provider.integrationID = undefined
       })
       for (const model of providers.get(providerID)?.models.values() ?? []) {

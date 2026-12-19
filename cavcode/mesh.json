@@ -1,6 +1,6 @@
 {
   "version": "0.6.0",
-  "commit": "90e76c8",
+  "commit": "f9136ac",
   "hub": "https://cavchat-models.bitlakelab.com",
   "signing_key": "d95b26a0d020f7c6bd71959bbaa08a28b90fbb3fabb1e9a18c8e1e48e4edb57c",
   "targets": {
@@ -26,8 +26,8 @@
     },
     "windows-x64": {
       "file": "windows-x64/cavs-mesh.exe",
-      "sha256": "be40830e478019511ce8151bf2bcf3b4f98eb6a7e6d5e21b08f7107488f208a3",
-      "size": 104528384
+      "sha256": "1def13287d03671fc947757bc657af6c5d1090c0a4652b232e019edb03cd54c5",
+      "size": 104525312
     }
   }
 }
