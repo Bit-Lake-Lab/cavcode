@@ -52,7 +52,7 @@ message).
 | `cavcode models pull <id>`                                                     | Download a model (the first one becomes the default)                                                                                                                 |
 | `cavcode models use <id>`                                                      | Make a downloaded model the default                                                                                                                                  |
 | `cavcode models rm <id>`                                                       | Delete a downloaded model (alias `remove`)                                                                                                                           |
-| `cavcode remote on`                                                            | Let the CavChat apps of your account reach this computer                                                                                                             |
+| `cavcode remote on`                                                            | Let the CavChat apps of your account reach this computer; run in a project folder, it also offers that project to the apps                                           |
 | `cavcode remote off`                                                           | Turn remote access off and disconnect every device                                                                                                                   |
 | `cavcode remote status`                                                        | Show remote access, this computer's key fingerprint and the connected devices with theirs                                                                            |
 | `cavcode upgrade [<version>]`                                                  | Install the latest (or that) release. Alias `update`                                                                                                                 |
@@ -90,15 +90,16 @@ Remote access is off until you turn it on. The key exchange goes through the
 CavChat relay; this version trusts the relay for it and shows fingerprints so
 you can compare:
 
-- `cavcode remote status` prints `Key fingerprint: XXXX-XXXX-XXXX-XXXX (the
-CavChat app shows the same)`: this computer's key, which the app shows for
-  the computer.
+- `cavcode remote status` prints `Key fingerprint: b1e0 eb52 6838 5d58 (the
+CavChat app shows the same)`: this computer's key, which the app shows in
+  the computer's details.
 - When a device connects, the interface shows a toast
-  `<device> connected to this computer (key XXXX-XXXX-XXXX-XXXX)` with the
+  `<device> connected to this computer (key 0462 4714 32d8 fd70)` with the
   device's key, and `remote status` lists each device with its key under
   `KEY`.
 - A fingerprint is the first 8 bytes of SHA-256 of the raw public key, in
-  uppercase hex, in groups of 4 (`cavcode/docs/remote-api.md` §2.7).
+  lowercase hex, in four groups joined by spaces, exactly as the apps show it
+  (`cavcode/docs/remote-api.md` §2.7).
 
 ## Settings
 

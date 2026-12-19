@@ -82,7 +82,7 @@ Keys and payloads on the relay are **unpadded base64url**.
 7. **Key fingerprint.** `cavcode remote status` and the CavCode interface show the host key's fingerprint. Show the same
    one next to the host, so the user can compare them:
    ```
-   fingerprint = uppercase hex of SHA-256(host_pub)[0..8], in groups of 4 joined by "-"   // e.g. 4A5A-E34D-B667-0769
+   fingerprint = lowercase hex of SHA-256(host_pub)[0..8], in groups of 4 joined by " "   // e.g. 4a5a e34d b667 0769
    ```
    `host_pub` is the raw 65-byte point, the same bytes as in the salt. The host keeps its key pair between
    connections, so the fingerprint of a computer does not change until CavCode's state is deleted.
@@ -151,7 +151,11 @@ The host never sends a `res` for an `unsub`.
 - The receiver concatenates the `data` strings and parses the result as one
   message.
 - Fragments of one message are sent **contiguously**. Nothing else is
-  interleaved, so reassembly needs no IDs.
+  interleaved, so reassembly needs no IDs. (The host hands all the fragments
+  of a message to its send queue as one unit.)
+- A message over the size limit is refused with `res` 413 for its `id` (the
+  host reads it from the first fragment, so put `t` and `id` first); the rest
+  of its fragments are skipped.
 - Slices are cut on code-point boundaries, never inside a UTF-16 surrogate
   pair.
 
@@ -175,15 +179,14 @@ length.
 All of these use the body shape `{"_tag":"…","message":"…"}`, the same shape
 as API errors.
 
-| Status | `_tag`                    | When                                                                           |
-| ------ | ------------------------- | ------------------------------------------------------------------------------ |
-| 400    | `InvalidRequestError`     | The tunnel message is malformed: missing `id`, bad `path`, `query` is not flat |
-| 403    | `ForbiddenError`          | The route is not in the allowlist, or a field is not allowed (section 5)       |
-| 413    | `PayloadTooLargeError`    | Over 16 MiB, or prompt files over 10 MiB in total                              |
-| 429    | `TooManyRequestsError`    | Over the in-flight or stream limits                                            |
-| 502    | `HostError`               | The host could not reach its own service                                       |
-| 503    | `ServiceUnavailableError` | The service is starting or stopping. Retry after 1 s.                          |
-| 504    | `TimeoutError`            | No answer within 60 s                                                          |
+| Status | `_tag`                 | When                                                                           |
+| ------ | ---------------------- | ------------------------------------------------------------------------------ |
+| 400    | `InvalidRequestError`  | The tunnel message is malformed: missing `id`, bad `path`, `query` is not flat |
+| 403    | `ForbiddenError`       | The route is not in the allowlist, or a field is not allowed (section 5)       |
+| 413    | `PayloadTooLargeError` | Over 16 MiB, or prompt files over 10 MiB in total                              |
+| 429    | `TooManyRequestsError` | Over the in-flight or stream limits                                            |
+| 502    | `HostError`            | The host could not reach its own service, also while it starts or stops        |
+| 504    | `TimeoutError`         | No answer within 60 s                                                          |
 
 ---
 
@@ -393,7 +396,9 @@ The agent's `question` tool creates a **form** with
 | `GET /api/model/default` | `location[directory]` | `{location, data?: ModelInfo}`. `data` is absent when there is no default.                                                              |
 
 Build a `ModelRef` as `{providerID: m.providerID, id: m.id}`. In CavCode,
-`providerID` is always `"cavs"`. Use `id`, not `modelID`.
+`providerID` is always `"cavs"`. Use `id`, not `modelID`. The host fills in
+`"cavs"` when a `ModelRef` in a tunnelled request has no `providerID` (the
+service itself requires it).
 
 ### 5.8 Event streams (`sub` only)
 

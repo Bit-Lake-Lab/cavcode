@@ -57,7 +57,7 @@ export function throwaway(uid = `e2e-cavcode-${Date.now()}`) {
     return api("DELETE", "/v1/me", { id: await signIn() })
   }
 
-  return { uid, signIn, approve, remove }
+  return { uid, signIn, approve, remove, customToken }
 }
 
 export async function api(

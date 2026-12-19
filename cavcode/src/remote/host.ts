@@ -278,10 +278,13 @@ export class RemoteHost {
         device,
         queue: Promise.resolve(),
         inbound: Promise.resolve(),
-        tunnel: new Tunnel(this.local, { projects: () => this.projects() }, (text) => {
+        tunnel: new Tunnel(this.local, { projects: () => this.projects() }, (frames) => {
+          // One queue entry for all the frames of a message, so the fragments of one never interleave with another's.
           const next = channel.queue.then(async () => {
-            if (!this.channels.has(channelID)) return
-            send({ type: "data", channel: channelID, payload: await cipher.seal(text) })
+            for (const text of frames) {
+              if (!this.channels.has(channelID)) return
+              send({ type: "data", channel: channelID, payload: await cipher.seal(text) })
+            }
           })
           channel.queue = next.catch(() => {})
           return next

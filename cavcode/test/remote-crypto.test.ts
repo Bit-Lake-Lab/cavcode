@@ -49,6 +49,8 @@ test("a frame out of order does not open", async () => {
 
 test("the fingerprint is the first 8 bytes of SHA-256 of the public key", async () => {
   const host = fromBase64url(vectors.host.public_key)
-  const digest = new Bun.CryptoHasher("sha256").update(host).digest("hex").slice(0, 16).toUpperCase()
-  expect(await fingerprint(host)).toBe(digest.match(/.{4}/g)!.join("-"))
+  const digest = new Bun.CryptoHasher("sha256").update(host).digest("hex").slice(0, 16)
+  // Rendered as the CavChat apps render it: four lowercase groups joined by spaces.
+  expect(await fingerprint(host)).toBe(digest.match(/.{4}/g)!.join(" "))
+  expect(await fingerprint(host)).toBe("2c4d 4c4b c9b5 016b")
 })

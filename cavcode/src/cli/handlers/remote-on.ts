@@ -1,4 +1,7 @@
+import os from "os"
+import path from "path"
 import { Cause, Effect } from "effect"
+import { Service } from "@opencode/client/effect/service"
 import { Runtime } from "../../../../packages/cli/src/framework/runtime"
 import { ServerConnection } from "../../../../packages/cli/src/services/server-connection"
 import { Remote } from "../commands"
@@ -17,17 +20,18 @@ export default Runtime.handler(
     setEnabled(true)
     // The background service hosts remote access; start it if it is not running.
     const started = yield* ServerConnection.resolve({ mismatch: "ignore" }).pipe(
-      Effect.as(true),
+      Effect.map((resolved) => resolved.endpoint),
       Effect.catchCause((cause) =>
         Effect.sync(() => {
           problem(
             `Remote access is on, but the background service did not start: ${Cause.pretty(cause).split("\n")[0]}`,
           )
-          return false
+          return undefined
         }),
       ),
     )
     if (!started) return
+    yield* Effect.promise(() => listProject(started))
     yield* Effect.promise(() =>
       waitFor(
         (status) => status?.state === "connected" || status?.state === "signed_out" || status?.state === "error",
@@ -37,3 +41,15 @@ export default Runtime.handler(
     printStatus()
   }),
 )
+
+/**
+ * The apps open sessions in the projects the service knows. Run from a project's folder, `remote on` makes the service
+ * know that one too (a request bound to the folder records it), so it is offered without opening CavCode there first.
+ */
+async function listProject(endpoint: Parameters<typeof Service.headers>[0]) {
+  const directory = process.cwd()
+  if (directory === os.homedir() || directory === path.parse(directory).root) return
+  const url = new URL("/api/location", endpoint.url)
+  url.searchParams.set("location[directory]", directory)
+  await fetch(url, { headers: Service.headers(endpoint), signal: AbortSignal.timeout(10_000) }).catch(() => undefined)
+}

@@ -100,7 +100,7 @@ test("the host registers with its name, key and protocol, and reports it", async
   expect(cloud.calls).toContain("host headers cli 0.1.0")
   const status = RemoteStatusFile.read()
   expect(status).toMatchObject({ state: "connected", hostID: registered!.id, name: "Test Mac" })
-  expect(status!.fingerprint).toMatch(/^[0-9A-F]{4}(-[0-9A-F]{4}){3}$/)
+  expect(status!.fingerprint).toMatch(/^[0-9a-f]{4}( [0-9a-f]{4}){3}$/)
 })
 
 test("requests reach the local service with its password, and only allowed routes do", async () => {
