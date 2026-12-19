@@ -12,5 +12,11 @@ export const Handlers = Runtime.handlers(Ours, {
     rm: () => import("./handlers/models-rm"),
     use: () => import("./handlers/models-use"),
   },
+  remote: {
+    $: () => import("./handlers/remote-status"),
+    on: () => import("./handlers/remote-on"),
+    off: () => import("./handlers/remote-off"),
+    status: () => import("./handlers/remote-status"),
+  },
   uninstall: () => import("./handlers/uninstall"),
 })

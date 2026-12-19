@@ -9,7 +9,7 @@ import { roots } from "#global-roots"
 import { Flock } from "./flock.js"
 import { makeGlobalNode } from "./effect/app-node.js"
 
-const app = "cavcode" // cavcode: own XDG dirs, never share opencode's
+const app = process.env.CAVCODE_LOCK === "off" ? "opencode" : "cavcode" // cavcode: own XDG dirs; opencode's only for upstream tests
 const { data, cache, config, state, tmp } = roots(app)
 
 const paths = {

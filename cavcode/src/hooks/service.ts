@@ -3,6 +3,7 @@
 import { Effect } from "effect"
 import { locked } from "../lock/switch"
 import { heartbeats } from "../service/heartbeat"
+import { supervise } from "../service/remote"
 
 export interface ServiceInput {
   readonly password: string
@@ -20,11 +21,20 @@ function background(name: string, run: (signal: AbortSignal) => Promise<void>) {
   )
 }
 
+const log = (message: string) => console.error(`cavcode: ${message}`)
+
+function port(address: unknown) {
+  const value = (address as { port?: unknown } | undefined)?.port
+  return typeof value === "number" ? value : undefined
+}
+
 export const CavcodeService = {
-  start: (_input: ServiceInput) =>
-    locked
-      ? Effect.asVoid(
-          background("heartbeat", (signal) => heartbeats(signal, (message) => console.error(`cavcode: ${message}`))),
-        )
-      : Effect.void,
+  start: (input: ServiceInput) =>
+    Effect.gen(function* () {
+      if (!locked) return
+      yield* background("heartbeat", (signal) => heartbeats(signal, log))
+      const listening = port(input.address)
+      if (listening === undefined) return log("remote access unavailable: the service has no TCP port")
+      yield* background("remote", (signal) => supervise({ port: listening, password: input.password }, signal, log))
+    }),
 }

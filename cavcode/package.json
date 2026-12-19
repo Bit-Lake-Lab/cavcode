@@ -16,7 +16,7 @@
   },
   "scripts": {
     "typecheck": "bun check --no-script",
-    "test": "bun test --timeout 60000"
+    "test": "bun test --timeout 60000 --isolate"
   },
   "dependencies": {
     "@clack/prompts": "1.0.0-alpha.1",

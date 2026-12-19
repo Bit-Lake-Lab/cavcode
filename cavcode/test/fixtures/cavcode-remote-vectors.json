@@ -1,0 +1,69 @@
+{
+  "protocol": "cavcode-remote/1",
+  "note": "Test vectors of cavcode-remote/1 (docs/CAVCODE.md §4), computed by backend/internal/remotecrypto. Frames are numbered per direction from 0; payload = unpadded base64url(AES-256-GCM ciphertext || tag), no additional data.",
+  "host": {
+    "private_key_hex": "4c30d1fe3ad941711ff6243356a4fbbff3424ec0849fc65b7f88559dc8eedcb5",
+    "private_key_pkcs8_base64": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgTDDR/jrZQXEf9iQzVqT7v/NCTsCEn8Zbf4hVncju3LWhRANCAARk+eWMBBWtOgNGeKs9gLA1T9E3FxnjTx+4qJeY7nO3PoZIRDEmTg21RSxDtR0SGnUuwqWiP6xJS1/ikQkHcAkO",
+    "private_key_jwk": {
+      "kty": "EC",
+      "crv": "P-256",
+      "d": "TDDR_jrZQXEf9iQzVqT7v_NCTsCEn8Zbf4hVncju3LU",
+      "x": "ZPnljAQVrToDRnirPYCwNU_RNxcZ408fuKiXmO5ztz4",
+      "y": "hkhEMSZODbVFLEO1HRIadS7CpaI_rElLX-KRCQdwCQ4"
+    },
+    "public_key": "BGT55YwEFa06A0Z4qz2AsDVP0TcXGeNPH7iol5juc7c-hkhEMSZODbVFLEO1HRIadS7CpaI_rElLX-KRCQdwCQ4"
+  },
+  "client": {
+    "private_key_hex": "d386e690c11e7bd4269e20e49eadba3e8d87fcffc99bd46f597bf7f7f05f6481",
+    "private_key_pkcs8_base64": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg04bmkMEee9QmniDknq26Po2H/P/Jm9RvWXv39/BfZIGhRANCAAQRO2/BISJhCe9uXCEncuM4U1HfdZIFVxvoCxAvR0gbbojWNKrAIJvwP8yn9nrXjeZ+xFoAXDJ7Tjg64wlLz5ML",
+    "private_key_jwk": {
+      "kty": "EC",
+      "crv": "P-256",
+      "d": "04bmkMEee9QmniDknq26Po2H_P_Jm9RvWXv39_BfZIE",
+      "x": "ETtvwSEiYQnvblwhJ3LjOFNR33WSBVcb6AsQL0dIG24",
+      "y": "iNY0qsAgm_A_zKf2eteN5n7EWgBcMntOODrjCUvPkws"
+    },
+    "public_key": "BBE7b8EhImEJ725cISdy4zhTUd91kgVXG-gLEC9HSBtuiNY0qsAgm_A_zKf2eteN5n7EWgBcMntOODrjCUvPkws"
+  },
+  "shared_secret_hex": "86000d2473b94c51dbf70935c0478bf70883346aa265500792228e03a62038a1",
+  "salt_hex": "0464f9e58c0415ad3a034678ab3d80b0354fd1371719e34f1fb8a89798ee73b73e86484431264e0db5452c43b51d121a752ec2a5a23fac494b5fe291090770090e04113b6fc121226109ef6e5c212772e3385351df759205571be80b102f47481b6e88d634aac0209bf03fcca7f67ad78de67ec45a005c327b4e383ae3094bcf930b",
+  "info": "cavcode-remote/1",
+  "okm_hex": "6ae6d2253615b7503d82d686cfc355b4f8c0642dfc9ffff57730aa4cf67d285d0f5e56f2662297123d305bbf0e2175549d27b19e51e1252e4d4937f042f23b50",
+  "client_to_host_key_hex": "6ae6d2253615b7503d82d686cfc355b4f8c0642dfc9ffff57730aa4cf67d285d",
+  "host_to_client_key_hex": "0f5e56f2662297123d305bbf0e2175549d27b19e51e1252e4d4937f042f23b50",
+  "frames": [
+    {
+      "direction": "client_to_host",
+      "counter": 0,
+      "nonce_hex": "000000000000000000000000",
+      "plaintext": "{\"t\":\"req\",\"id\":1,\"method\":\"GET\",\"path\":\"/session\",\"query\":{},\"body\":null}",
+      "payload": "RxYn5ODG3tE1Jbx9voOYmLOwxXVO1KBJmY5-nbpcoXbNBSKPZy0USlfw-d0yohLhKRXNlI-OW6BJqKipWdLCNXWwxkY5QnCRslpIbLcw_7LIKdmSqWhsFxHp"
+    },
+    {
+      "direction": "client_to_host",
+      "counter": 1,
+      "nonce_hex": "000000000000000000000001",
+      "plaintext": "{\"t\":\"sub\",\"id\":2,\"path\":\"/event\"}",
+      "payload": "-I4gVIXcHPJy5uhzpT5Em60TXTolPCdX_46ec9R720R4nrM3wk7eNV9QXgWelCKy2l0"
+    },
+    {
+      "direction": "host_to_client",
+      "counter": 0,
+      "nonce_hex": "000000000000000000000000",
+      "plaintext": "{\"t\":\"res\",\"id\":1,\"status\":200,\"body\":[{\"id\":\"ses_1\",\"title\":\"Fix the build\"}]}",
+      "payload": "FjHYMR0dIT1c3Yn_1cFzl-cvk_Sya3mBUraycst5oyKj5mEWoOYvGXlBCBTPNb6es4RkWlR9m3jRzeOZRjpSHL-fBsFAFhXrbI6bc5FZ1Ax5jmp-wkyiRZTrDKdTTIs"
+    },
+    {
+      "direction": "host_to_client",
+      "counter": 1,
+      "nonce_hex": "000000000000000000000001",
+      "plaintext": "{\"t\":\"evt\",\"id\":2,\"data\":{\"type\":\"message.updated\",\"properties\":{\"text\":\"¡Hola, ñandú!\"}}}",
+      "payload": "-2haTgkDAVh4kv25tHp-M351ZwwO8gJkGqBqvXKBDalsCN5Wsuv1bd_B-rhf_XYBQtSPW5fWyqTgXWaNpDLSOD46niLzl1BbwoTLSl48HnP_Z_ZDvL4lF179ECSFy-vvY1cEINDbdGZ1BsyVUA"
+    }
+  ],
+  "relay_messages": [
+    "{\"type\":\"data\",\"payload\":\"RxYn5ODG3tE1Jbx9voOYmLOwxXVO1KBJmY5-nbpcoXbNBSKPZy0USlfw-d0yohLhKRXNlI-OW6BJqKipWdLCNXWwxkY5QnCRslpIbLcw_7LIKdmSqWhsFxHp\"}",
+    "{\"type\":\"data\",\"channel\":\"ch_0123456789abcdef0123456789abcdef\",\"payload\":\"RxYn5ODG3tE1Jbx9voOYmLOwxXVO1KBJmY5-nbpcoXbNBSKPZy0USlfw-d0yohLhKRXNlI-OW6BJqKipWdLCNXWwxkY5QnCRslpIbLcw_7LIKdmSqWhsFxHp\"}",
+    "{\"type\":\"data\",\"channel\":\"ch_0123456789abcdef0123456789abcdef\",\"payload\":\"FjHYMR0dIT1c3Yn_1cFzl-cvk_Sya3mBUraycst5oyKj5mEWoOYvGXlBCBTPNb6es4RkWlR9m3jRzeOZRjpSHL-fBsFAFhXrbI6bc5FZ1Ax5jmp-wkyiRZTrDKdTTIs\"}"
+  ]
+}
