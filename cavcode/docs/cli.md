@@ -18,7 +18,7 @@ opencode.
 | Option             | Effect                                                           |
 | ------------------ | ---------------------------------------------------------------- |
 | `--version <v>`    | Install that version instead of the latest (`0.2.0` or `v0.2.0`) |
-| `--no-modify-path` | Do not add the install directory to a shell startup file         |
+| `--no-modify-path` | Do not link `cavcode` into PATH or edit a shell startup file     |
 | `-h`, `--help`     | Print the usage                                                  |
 
 `install.ps1` parameters, for
@@ -33,12 +33,27 @@ What the installer does: picks the build for the OS and CPU (Apple silicon
 under Rosetta counts as arm64; Windows on Arm gets the x64 build), checks it
 against the release's `SHA256SUMS`, installs `cavcode` and `cavs-mesh` with
 `LICENSE`, `LICENSE.opencode` and `NOTICE` into the install directory, removes
-the macOS download quarantine (Windows: `Unblock-File`), and adds the directory
-to `PATH` (the first of fish, zsh, bash, `.profile` that matches the shell; on
-Windows the user `Path`). The line it adds ends with `# cavcode: .cavcode/bin`,
-and it is added once. An upgrade leaves a running model runtime alone (CavChat
-may be using it); it stops by itself once idle and the next one is the new
-version.
+the macOS download quarantine (Windows: `Unblock-File`), and makes `cavcode`
+a command:
+
+- macOS and Linux: a piped installer cannot change the `PATH` of the terminal
+  that runs it, so it links `cavcode` into the first of `~/.local/bin`,
+  `~/bin`, `/opt/homebrew/bin` and `/usr/local/bin` that is already on that
+  `PATH` and writable without `sudo` (never over a `cavcode` that is not its
+  own). `cavcode` then works at once, in that terminal and in every terminal
+  already open (a shell that had remembered an old location needs `hash -r`).
+  Only when no such directory exists does it add the install directory to the
+  first of fish, zsh, bash, `.profile` that matches the shell, once, with a
+  line ending in `# cavcode: .cavcode/bin`, and print the `export PATH=…` to
+  run in this terminal.
+- Windows: it adds the install directory to the user `Path` and puts it first
+  in this window's session (`irm | iex` runs there), so `cavcode` works in
+  this window at once; windows that were already open need to be reopened.
+
+`cavcode upgrade` keeps the link; `cavcode uninstall` removes it only when it
+points to the binary being uninstalled. An upgrade leaves a running model
+runtime alone (CavChat may be using it); it stops by itself once idle and the
+next one is the new version.
 Linux needs glibc (musl distributions such as Alpine are refused with a
 message).
 

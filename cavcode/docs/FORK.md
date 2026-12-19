@@ -1017,7 +1017,8 @@ Implements upstream's `Updater.Interface` (`cli/src/services/updater.ts:111-125`
   (`notify|auto|disable`) still applies.
 - `uninstall` is our handler:
   - stop the service and the Mesh;
-  - remove `~/.cavcode/bin` and the PATH lines (marker `.cavcode/bin`);
+  - remove `~/.cavcode/bin`, the PATH lines (marker `.cavcode/bin`) and the
+    installer's `cavcode` link (only a link to the binary being removed);
   - with `--purge`, also remove the data dirs (since 0.2.0 not the models:
     they are in the runtime folder shared with CavChat).
 
@@ -1028,11 +1029,18 @@ Implements upstream's `Updater.Interface` (`cli/src/services/updater.ts:111-125`
   - rejects musl with a clear message;
   - asks the API for `latest` (or `--version`), downloads the asset, checks
     sha256, and extracts into `~/.cavcode/bin`;
-  - adds it to PATH in the first matching rc file (fish, zsh, bash, sh), or
-    skips that with `--no-modify-path`;
+  - links `cavcode` into the first of `~/.local/bin`, `~/bin`,
+    `/opt/homebrew/bin`, `/usr/local/bin` that is on the PATH it inherited and
+    writable without sudo, never over a `cavcode` that is not its own, so the
+    command works in the terminal that ran `curl … | bash` and in those
+    already open (since 0.2.1); only without such a directory does it add the
+    PATH line to the first matching rc file (fish, zsh, bash, sh); both are
+    skipped with `--no-modify-path`;
   - prints "Run: cavcode".
 - **`install.ps1`**: the same for Windows x64. It installs into
-  `%USERPROFILE%\.cavcode\bin` and updates the user PATH through the registry.
+  `%USERPROFILE%\.cavcode\bin`, updates the user PATH through the registry and
+  puts the folder first in the current session's `$env:Path` (`irm | iex` runs
+  in that session; no installer can reach other open windows).
 - As built, both scripts are release assets: the API serves the promoted
   release's copies at `/v1/products/cavcode/install.sh|install.ps1`, and the
   website rewrites `/code/install` and `/code/install.ps1` to them, so the two

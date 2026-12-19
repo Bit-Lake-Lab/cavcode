@@ -89,13 +89,19 @@ try {
       [Environment]::SetEnvironmentVariable('Path', (($entries + $installDir) -join ';'), 'User')
       Write-Host "Added $installDir to your user PATH."
     }
-    $env:Path = "$env:Path;$installDir"
+  }
+  # `irm | iex` runs in this window's session: putting the folder first on its PATH makes `cavcode` work here at once.
+  # Windows lets no installer change the PATH of other windows that are already open.
+  if (-not $NoModifyPath) {
+    $env:Path = (@($installDir) + (($env:Path -split ';') | Where-Object { $_ -and $_ -ne $installDir })) -join ';'
   }
 
   Write-Host ''
   Write-Host "CavCode $Version is installed in $installDir"
-  Write-Host 'Run: cavcode   (open a new terminal if the command is not found)'
-  Write-Host 'Windows may warn that cavcode.exe is from an unknown publisher: this first release is not code-signed.'
+  if ($NoModifyPath -and -not $onPath) { Write-Host "Run: $exe" }
+  elseif ($NoModifyPath) { Write-Host 'Run: cavcode' }
+  else { Write-Host 'Run: cavcode   (in this window now; other windows that were already open need to be reopened)' }
+  Write-Host 'Windows may warn that cavcode.exe is from an unknown publisher: CavCode is not code-signed yet.'
   Write-Host 'CavCode is built on opencode (https://opencode.ai). Docs: https://cavchat.bitlakelab.com/code/docs'
 }
 finally {
