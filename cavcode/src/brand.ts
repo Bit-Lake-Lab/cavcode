@@ -27,6 +27,21 @@ export const Brand = {
   web: "https://cavchat.bitlakelab.com",
   docs: "https://cavchat.bitlakelab.com/code/docs",
   support: "https://cavchat.bitlakelab.com/code/docs/support",
+  /**
+   * Bit Lake Lab Support, where `cavcode issue` and `/issue` send reports. `key` is the product's public key (`pk_…`):
+   * it only names the product, so it is safe in the binary. An empty key turns reporting off. Tests point both at a
+   * fake; a built binary always uses these.
+   */
+  supportDesk: {
+    get url() {
+      return ((!built && env("CAVCODE_SUPPORT_URL")) || "https://support.bitlakelab.com").replace(/\/+$/, "")
+    },
+    get key() {
+      return !built && process.env.CAVCODE_SUPPORT_KEY !== undefined
+        ? process.env.CAVCODE_SUPPORT_KEY.trim()
+        : "pk_x3_9sxX1uY8BCF70AYe0S8kV"
+    },
+  },
   install: {
     sh: "curl -fsSL https://cavchat.bitlakelab.com/code/install | bash",
     ps1: "irm https://cavchat.bitlakelab.com/code/install.ps1 | iex",

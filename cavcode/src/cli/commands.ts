@@ -1,6 +1,7 @@
 // CavCode's own commands. hooks/cli.ts puts them into upstream's command tree.
 import { Argument, Flag } from "effect/cli"
 import { Spec } from "../../../packages/cli/src/framework/spec"
+import { ReportTypes } from "../support/types"
 
 const modelID = () => Argument.String("id").pipe(Argument.withDescription("Model id, as `cavcode models` lists it"))
 const listParams = () => ({
@@ -71,5 +72,52 @@ export const Remote = Spec.make("remote", {
   ],
 })
 
+export const Issue = Spec.make("issue", {
+  description: "Report a bug, a problem or an idea to Bit Lake Lab Support",
+  params: {
+    type: Flag.Literals("type", ReportTypes).pipe(
+      Flag.withAlias("t"),
+      Flag.withDescription("The kind of report (default: bug)"),
+      Flag.optional,
+    ),
+    title: Flag.String("title").pipe(Flag.withDescription("A short summary, at most 160 characters"), Flag.optional),
+    message: Flag.String("message").pipe(
+      Flag.withAlias("m"),
+      Flag.withDescription("What happened, what you expected, how to reproduce it"),
+      Flag.optional,
+    ),
+    messageFile: Flag.String("message-file").pipe(
+      Flag.withDescription("Read the description from a file, or from standard input with -"),
+      Flag.optional,
+    ),
+    image: Flag.String("image").pipe(
+      Flag.withDescription("Attach a PNG, JPEG or WebP image of at most 2 MB (repeat for up to 5)"),
+      Flag.atLeast(0),
+    ),
+    log: Flag.Boolean("log").pipe(
+      Flag.withDescription("Attach the last 200 lines of CavCode's log (home folder as ~, secrets redacted)"),
+      Flag.withDefault(false),
+    ),
+    name: Flag.String("name").pipe(Flag.withDescription("Your name, when you are not signed in"), Flag.optional),
+    email: Flag.String("email").pipe(
+      Flag.withDescription("Your email address for the reply, when you are not signed in"),
+      Flag.optional,
+    ),
+    dryRun: Flag.Boolean("dry-run").pipe(
+      Flag.withDescription("Print exactly what would be sent, and send nothing"),
+      Flag.withDefault(false),
+    ),
+    yes: Flag.Boolean("yes").pipe(
+      Flag.withAlias("y"),
+      Flag.withDescription("Send without asking for confirmation"),
+      Flag.withDefault(false),
+    ),
+    json: Flag.Boolean("json").pipe(
+      Flag.withDescription("Print JSON; asks nothing, so it needs --title, --message and --yes (or --dry-run)"),
+      Flag.withDefault(false),
+    ),
+  },
+})
+
 /** A root only used to collect the handlers of CavCode's commands. */
-export const Ours = Spec.make("cavcode", { commands: [Login, Logout, Whoami, Models, Remote, Uninstall] })
+export const Ours = Spec.make("cavcode", { commands: [Login, Logout, Whoami, Models, Remote, Issue, Uninstall] })
