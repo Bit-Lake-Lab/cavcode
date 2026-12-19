@@ -151,7 +151,11 @@ The host never sends a `res` for an `unsub`.
 - The receiver concatenates the `data` strings and parses the result as one
   message.
 - Fragments of one message are sent **contiguously**. Nothing else is
-  interleaved, so reassembly needs no IDs.
+  interleaved, so reassembly needs no IDs. (The host hands all the fragments
+  of a message to its send queue as one unit.)
+- A message over the size limit is refused with `res` 413 for its `id` (the
+  host reads it from the first fragment, so put `t` and `id` first); the rest
+  of its fragments are skipped.
 - Slices are cut on code-point boundaries, never inside a UTF-16 surrogate
   pair.
 
@@ -181,8 +185,7 @@ as API errors.
 | 403    | `ForbiddenError`          | The route is not in the allowlist, or a field is not allowed (section 5)       |
 | 413    | `PayloadTooLargeError`    | Over 16 MiB, or prompt files over 10 MiB in total                              |
 | 429    | `TooManyRequestsError`    | Over the in-flight or stream limits                                            |
-| 502    | `HostError`               | The host could not reach its own service                                       |
-| 503    | `ServiceUnavailableError` | The service is starting or stopping. Retry after 1 s.                          |
+| 502    | `HostError`               | The host could not reach its own service, also while it starts or stops        |
 | 504    | `TimeoutError`            | No answer within 60 s                                                          |
 
 ---
@@ -393,7 +396,9 @@ The agent's `question` tool creates a **form** with
 | `GET /api/model/default` | `location[directory]` | `{location, data?: ModelInfo}`. `data` is absent when there is no default.                                                              |
 
 Build a `ModelRef` as `{providerID: m.providerID, id: m.id}`. In CavCode,
-`providerID` is always `"cavs"`. Use `id`, not `modelID`.
+`providerID` is always `"cavs"`. Use `id`, not `modelID`. The host fills in
+`"cavs"` when a `ModelRef` in a tunnelled request has no `providerID` (the
+service itself requires it).
 
 ### 5.8 Event streams (`sub` only)
 

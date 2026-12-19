@@ -1,4 +1,5 @@
 // One remote client's channel, inside the encryption: requests, event streams and fragments (remote-api.md §3).
+import { providerID as CAVS_PROVIDER } from "../lock/policy"
 import { type Checks, decide, streamAllowed } from "./allowlist"
 
 export interface LocalResponse {
@@ -97,26 +98,43 @@ export function fragments(text: string, size = limits.fragment) {
   return slices
 }
 
+const tooLarge = { _tag: "PayloadTooLargeError", message: "The message is over 16 MiB" }
+
+/**
+ * CavCode has one provider, so a model reference may leave `providerID` out (a client whose serializer drops fields
+ * equal to their defaults does); the service requires it, so it is filled in here.
+ */
+function withProvider(body: unknown) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return body
+  const model = (body as { model?: unknown }).model
+  if (!model || typeof model !== "object" || Array.isArray(model) || "providerID" in model) return body
+  return { ...body, model: { ...model, providerID: CAVS_PROVIDER } }
+}
+
 export class Tunnel {
   private readonly requests = new Map<number, AbortController>()
   private readonly streams = new Map<number, AbortController>()
   private buffer: string | undefined
+  private bufferBytes = 0
+  private oversized = false
   private closed = false
 
   constructor(
     private readonly local: Local,
     private readonly checks: Checks,
-    private readonly sendText: (text: string) => Promise<void>,
+    /** Sends the frames in order, as one unit: nothing else goes out between them. */
+    private readonly sendFrames: (frames: readonly string[]) => Promise<void>,
   ) {}
 
-  /** Sends one message, in fragments when it is large; the caller's queue keeps them contiguous. */
+  /** Sends one message, in fragments when it is large, handing them over together so they stay contiguous. */
   async send(message: Record<string, unknown>) {
     if (this.closed) return
     const text = JSON.stringify(message)
     const slices = fragments(text)
-    if (slices.length === 1) return this.sendText(text)
-    for (const [index, data] of slices.entries())
-      await this.sendText(JSON.stringify({ t: "frag", more: index < slices.length - 1, data }))
+    if (slices.length === 1) return this.sendFrames([text])
+    return this.sendFrames(
+      slices.map((data, index) => JSON.stringify({ t: "frag", more: index < slices.length - 1, data })),
+    )
   }
 
   receive(text: string) {
@@ -129,15 +147,27 @@ export class Tunnel {
     }
     if (message.t === "frag") {
       if (typeof message.data !== "string") return
-      this.buffer = (this.buffer ?? "") + message.data
-      if (this.buffer.length > limits.message) {
-        this.buffer = undefined
-        // The id of an oversized message is unknown; drop it and let the client time out on it.
+      const last = message.more !== true
+      if (this.oversized) {
+        // The rest of a message already refused; the last fragment ends it.
+        if (last) this.oversized = false
         return
       }
-      if (message.more === true) return
+      this.buffer = (this.buffer ?? "") + message.data
+      this.bufferBytes += Buffer.byteLength(message.data)
+      if (this.bufferBytes > limits.message) {
+        // Clients put "t" and "id" first, so the id is in the first fragment.
+        const id = Number(/"id"\s*:\s*(\d+)/.exec(this.buffer.slice(0, 256))?.[1])
+        this.buffer = undefined
+        this.bufferBytes = 0
+        this.oversized = !last
+        if (validID(id)) void this.send({ t: "res", id, status: 413, body: tooLarge })
+        return
+      }
+      if (!last) return
       const whole = this.buffer
       this.buffer = undefined
+      this.bufferBytes = 0
       try {
         message = JSON.parse(whole)
       } catch {
@@ -168,7 +198,7 @@ export class Tunnel {
       return respond(failure(400, "InvalidRequestError", `id ${id} is already in use`))
     if (this.requests.size >= limits.inflight)
       return respond(failure(429, "TooManyRequestsError", "Too many requests in flight"))
-    const body = message.body === undefined ? null : message.body
+    const body = withProvider(message.body === undefined ? null : message.body)
     const decision = await decide({ method, path: message.path, query: plain(params), body }, this.checks)
     if (!decision.allowed)
       return respond(
