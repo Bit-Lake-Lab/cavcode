@@ -1,6 +1,6 @@
 # CavCode releases
 
-## Unreleased
+## 0.2.2
 
 - Report a bug, a problem or an idea to Bit Lake Lab Support from CavCode:
   `cavcode issue` in the terminal, `/issue` in the interface (also in the
