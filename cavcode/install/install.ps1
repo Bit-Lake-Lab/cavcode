@@ -11,6 +11,9 @@ param(
   [switch]$NoModifyPath
 )
 
+# `irm | iex` runs this in the caller's scope: everything below runs in a child scope so the preferences and variables
+# it sets do not stay behind in the user's PowerShell session.
+& {
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -99,4 +102,5 @@ try {
 }
 finally {
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+}
 }
