@@ -8,11 +8,12 @@ opencode's code, design and command line. Thank you to the opencode authors.
 Licenses in this repository and in the CavCode releases:
 
 - opencode: Copyright (c) 2025 opencode. MIT License. The full text is in the
-  file LICENSE. It applies to all of opencode's code, which is most of this
-  repository and most of the cavcode program.
+  file LICENSE of this repository (LICENSE.opencode in the release archives).
+  It applies to all of opencode's code, which is most of this repository and
+  most of the cavcode program.
 - CavCode's own code (the cavcode/ directory and the changes marked
   "cavcode:"): Copyright (c) 2026 BitLake Lab LLC. All rights reserved. See
-  cavcode/LICENSE.
+  cavcode/LICENSE (LICENSE in the release archives).
 - The CavCode release archives also contain the cavs-mesh program by BitLake
   Lab LLC, and third-party open source packages bundled by opencode's build.
   Their notices are listed below in the release archives' copy of this file.

@@ -5,7 +5,6 @@ import { Command } from "effect/cli"
 import { Effect, Layer } from "effect"
 import type { Runtime } from "../../../packages/cli/src/framework/runtime"
 import type { Spec } from "../../../packages/cli/src/framework/spec"
-import { Updater } from "../../../packages/cli/src/services/updater"
 import { Brand } from "../brand"
 import { requireAccount } from "../cli/account"
 import { Handlers as OurHandlers } from "../cli/handlers"
@@ -13,6 +12,8 @@ import { problem } from "../cli/output"
 import { Ours } from "../cli/commands"
 import { locked } from "../lock/switch"
 import { prepareService } from "../service-port"
+import { CavcodeUpdater } from "../updater"
+import { Updater } from "../../../packages/cli/src/services/updater"
 
 type Handlers = ReturnType<typeof Runtime.handlers>
 
@@ -32,7 +33,10 @@ export const keptCommands = [
   "serve",
 ]
 /** Upstream commands CavCode replaces with its own, at the same place. */
-const replaced: Record<string, readonly string[]> = {
+/** Upstream commands CavCode leaves out on purpose (reviewed); anything else new is reported by check-plugins. */
+export const droppedCommands = ["login", "plugin", "machine", "pair", "web", "export", "import", "github", "pr"]
+
+export const replacedCommands: Record<string, readonly string[]> = {
   uninstall: ["uninstall"],
   auth: ["login", "logout", "whoami"],
   models: ["models", "remote"],
@@ -43,7 +47,7 @@ function tree<Root extends Spec.Any>(root: Root) {
   const commands: Record<string, Spec.Any> = {}
   for (const [name, node] of Object.entries(root.commands as Record<string, Spec.Any>)) {
     if (keptCommands.includes(name)) commands[name] = node
-    for (const own of replaced[name] ?? []) if (ours[own]) commands[own] = ours[own]
+    for (const own of replacedCommands[name] ?? []) if (ours[own]) commands[own] = ours[own]
   }
   for (const [name, node] of Object.entries(ours)) commands[name] ??= node
   const spec = root.spec.pipe(
@@ -89,5 +93,5 @@ export const CavcodeCli = {
     ]
   },
   version: `${Brand.version} (opencode ${Brand.opencode})`,
-  layer: Layer.effectDiscard(prepareService).pipe(Layer.provideMerge(Updater.layer)),
+  layer: Layer.effectDiscard(prepareService).pipe(Layer.provideMerge(locked ? CavcodeUpdater.layer : Updater.layer)),
 }

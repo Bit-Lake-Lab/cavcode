@@ -46,3 +46,13 @@ core: Vcs > lists an untracked folder as one entry and its entries from inside i
 core: Vcs > reviews every feature commit and local changes against inferred v2, not the unrelated default
 core: Vcs > uses an explicit diff base without treating upstream or Git config as a parent
 tui: without rich media, the palette offers no View media, and a pasted video's path stays text
+
+# Time out on a loaded machine and failed on pure v2.6.4 too in the same conditions (2026-12-18, load average ~35);
+# they pass when their file runs alone:
+cli: an unrelated process on the port gets an actionable error, then the service starts
+cli: version-agnostic clients keep an older server until a client requires the new version
+server: canonical plugin setup can create using registrations made so far
+server: refresh discovers both clones while list alone never discovers external worktrees
+server: remove loads canonical strategies and enforces project ownership
+server: uses canonical plugins for shared clones and recorded strategy removal
+server: uses project configuration independently of default location headers

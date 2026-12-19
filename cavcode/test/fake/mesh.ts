@@ -4,6 +4,7 @@
 // (`serve --state-file … --api-token …`, ready line, state file, idle exit).
 import fs from "fs"
 import path from "path"
+import pinned from "../../mesh.json"
 
 export interface ChatTurn {
   readonly content?: string
@@ -183,11 +184,12 @@ if (import.meta.main) {
     return index === -1 ? undefined : args[index + 1]
   }
   if (args[0] === "--version") {
-    console.log("cavs-mesh 0.0.0-fake")
+    console.log(`cavs-mesh ${process.env.FAKE_MESH_VERSION ?? pinned.version}`)
     process.exit(0)
   }
   const stateFile = flag("--state-file")!
-  const version = process.env.FAKE_MESH_VERSION ?? "0.0.0-fake"
+  // The pinned version, so CavCode treats it as the runtime it ships with (FAKE_MESH_VERSION tests an older one).
+  const version = process.env.FAKE_MESH_VERSION ?? pinned.version
   try {
     const state = JSON.parse(fs.readFileSync(stateFile, "utf8"))
     const live = await fetch(`${state.url}/health`)
