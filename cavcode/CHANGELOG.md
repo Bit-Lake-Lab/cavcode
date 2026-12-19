@@ -1,5 +1,25 @@
 # CavCode releases
 
+## 0.2.1
+
+- `cavcode` works right after installing, in the same terminal and in the
+  terminals already open. On macOS and Linux the installer links it into a
+  folder that is already on your `PATH` (the first of `~/.local/bin`, `~/bin`,
+  `/opt/homebrew/bin` and `/usr/local/bin` that you can write to without
+  `sudo`, never over another `cavcode`). Only when there is no such folder
+  does it add a line to your shell startup file, and then it prints the
+  `export PATH=…` to run in this terminal. On Windows it works at once in the
+  window that ran the installer; windows that were already open need to be
+  reopened. `cavcode uninstall` removes the link. Coming from 0.2.0,
+  `cavcode upgrade` keeps your current setup; run the install command again
+  to get the link.
+- The models CavChat installed are listed too, under
+  `Also installed (from CavChat)`, in `cavcode models` and in `/download`.
+  Those that can call tools, such as Gemma 4, can be chosen (marked
+  `chat model — less reliable for coding`); the others say `can't use tools`.
+- The home screen shows the CavChat mark above the CavCode wordmark, in
+  terminals of at least 33 columns and 32 rows.
+
 ## 0.2.0
 
 CavCode now shares its models with the CavChat desktop app on the same
