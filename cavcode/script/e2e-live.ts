@@ -139,7 +139,7 @@ try {
   const on = await cavcode(["remote", "on"], { cwd: repo, timeout: 90_000 })
   check("remote on", on.code === 0 && /connected|on/i.test(on.output), on.output.trim().split("\n").join(" | "))
   const status = await cavcode(["remote", "status"])
-  const fingerprint = status.output.match(/[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}/)?.[0]
+  const fingerprint = status.output.match(/[0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4}/)?.[0]
   check("remote status shows the key fingerprint", !!fingerprint, fingerprint ?? status.output.trim())
 
   const app = await user.signIn()

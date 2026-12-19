@@ -101,11 +101,14 @@ export class Cipher {
   }
 }
 
-/** A short, readable fingerprint of a public key: the first 8 bytes of its SHA-256, as 4 groups of 4 hex digits. */
+/**
+ * A short, readable fingerprint of a public key: the first 8 bytes of its SHA-256, as 4 groups of 4 lowercase hex digits
+ * joined by spaces ("3f2a 9c01 7b44 e2d0"), exactly as the CavChat apps render it.
+ */
 export async function fingerprint(publicKey: Uint8Array) {
   const digest = new Uint8Array(await subtle.digest("SHA-256", buffer(publicKey)))
-  const hex = Buffer.from(digest.slice(0, 8)).toString("hex").toUpperCase()
-  return hex.match(/.{4}/g)!.join("-")
+  const hex = Buffer.from(digest.slice(0, 8)).toString("hex")
+  return hex.match(/.{4}/g)!.join(" ")
 }
 
 export * as RemoteCrypto from "./crypto"

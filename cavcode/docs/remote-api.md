@@ -82,7 +82,7 @@ Keys and payloads on the relay are **unpadded base64url**.
 7. **Key fingerprint.** `cavcode remote status` and the CavCode interface show the host key's fingerprint. Show the same
    one next to the host, so the user can compare them:
    ```
-   fingerprint = uppercase hex of SHA-256(host_pub)[0..8], in groups of 4 joined by "-"   // e.g. 4A5A-E34D-B667-0769
+   fingerprint = lowercase hex of SHA-256(host_pub)[0..8], in groups of 4 joined by " "   // e.g. 4a5a e34d b667 0769
    ```
    `host_pub` is the raw 65-byte point, the same bytes as in the salt. The host keeps its key pair between
    connections, so the fingerprint of a computer does not change until CavCode's state is deleted.
