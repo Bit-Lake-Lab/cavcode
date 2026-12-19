@@ -1,6 +1,7 @@
 // /download: the model catalog, downloads with their progress under the prompt, and the first-run model pick
 // (FORK.md §6). Models are only ever downloaded through the runtime from the model hub. The runtime and its models are
-// shared with CavChat: a download started there shows here, and removing a model removes it there too.
+// shared with CavChat: a download started there shows here, removing a model removes it there too, and the models
+// CavChat installed for chat are listed ("Also installed (from CavChat)"), usable when they call tools.
 import { Plugin } from "@opencode/plugin/tui"
 import { For, Show } from "solid-js"
 import { MeshClient } from "../mesh/client"
@@ -93,11 +94,26 @@ async function showCatalog(context: Plugin.Context) {
       disabled: !isInstalled && !fits.has(entry.id),
     }
   })
+  // CavChat's models: the dialog hides disabled options, so the ones CavCode cannot use stay enabled and say why.
+  const cache = MeshClient.cached()
+  const also = MeshClient.fromCavchat(cache)
+  const alsoOptions = also.map((model) => ({
+    title: model.name,
+    value: (MeshClient.findInstalled(cache, model.id)?.entry ?? { id: model.id, name: model.name }) as CatalogModel,
+    description: [
+      MeshClient.formatBytes(model.size),
+      model.usable && settings().model === model.id ? "default" : "",
+      model.usable ? MeshClient.chatNote : MeshClient.otherNote,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    category: "Also installed (from CavChat)",
+  }))
   const picked = await context.ui.dialog.select<CatalogModel>({
     title: "Models",
     placeholder: "Search models",
-    options,
-    current: catalog.find((entry) => entry.id === settings().model),
+    options: [...options, ...alsoOptions],
+    current: [...options, ...alsoOptions].find((option) => option.value.id === settings().model)?.value,
     actions: [
       {
         bind: "ctrl+d",
@@ -107,17 +123,28 @@ async function showCatalog(context: Plugin.Context) {
     ],
   })
   if (!picked) return
+  const theirs = also.find((model) => model.id === picked.id)
+  if (theirs && !theirs.usable) {
+    context.ui.toast.show({
+      variant: "warning",
+      message: `${theirs.name} ${MeshClient.otherNote}, so CavCode cannot work with it. It stays installed for CavChat.`,
+    })
+    return
+  }
   if (have.has(picked.id) && !picked.update_available) {
     Settings.update((current) => ({ ...current, model: picked.id }))
     refreshSettings()
-    context.ui.toast.show({ variant: "success", message: `${picked.name ?? picked.id} is the default model` })
+    context.ui.toast.show({
+      variant: "success",
+      message: `${picked.name ?? picked.id} is the default model${theirs ? ` (${MeshClient.chatNote})` : ""}`,
+    })
     return
   }
   download(context, picked)
 }
 
 async function removeModel(context: Plugin.Context, entry: CatalogModel) {
-  if (!installed().includes(entry.id)) return
+  if (!MeshClient.findInstalled(MeshClient.cached(), entry.id)) return
   context.ui.dialog.clear()
   const sure = await context.ui.dialog.confirm({
     title: `Remove ${entry.name ?? entry.id}?`,

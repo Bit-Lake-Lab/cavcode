@@ -1,6 +1,7 @@
 // The runtime's model routes (contract §1, cavchat-cloud docs/MODELS.md §3): catalog, installed models, pull with
-// progress, delete, status. The runtime is shared with CavChat, whose catalog also has models CavCode cannot use: only
-// the models whose `products` has `code` are listed here.
+// progress, delete, status. The runtime is shared with CavChat, whose catalog also has models made for chat: CavCode
+// offers the models whose `products` has `code`, and lists CavChat's installed ones apart, so both apps show the same
+// store. Those that can call tools can be used, with a note; the others cannot.
 import os from "os"
 import { Paths } from "../paths"
 import { readJson, writeJson } from "../util/json-file"
@@ -64,11 +65,16 @@ async function call(endpoint: Endpoint, route: string, init: RequestInit = {}) {
   throw new MeshError(code, message, response.status)
 }
 
-/** The catalog entries CavCode offers. */
-export async function catalog(endpoint?: Endpoint): Promise<CatalogModel[]> {
+/** Every catalog entry, CavChat's own included. */
+export async function fullCatalog(endpoint?: Endpoint): Promise<CatalogModel[]> {
   const response = await call(endpoint ?? (await ensure()), "/v1/catalog")
   const body = (await response.json()) as { models?: CatalogModel[] }
-  return (body.models ?? []).filter(forCode)
+  return body.models ?? []
+}
+
+/** The catalog entries CavCode offers. */
+export async function catalog(endpoint?: Endpoint): Promise<CatalogModel[]> {
+  return (await fullCatalog(endpoint)).filter(forCode)
 }
 
 /** Every installed model, CavChat's own included (`GET /v1/models`). */
@@ -155,12 +161,54 @@ export interface CachedModel {
   readonly vision: boolean
   readonly reasoning: boolean
   readonly sampling?: Sampling
+  /** Installed for CavChat, not made for code: usable because it calls tools, but less reliable for coding. */
+  readonly chat?: boolean
+}
+
+/** An installed model CavCode cannot use (it calls no tools): listed so both apps show the same models, never offered. */
+export interface OtherModel {
+  readonly id: string
+  readonly name: string
+  readonly kind?: string
+  readonly size?: number
+  readonly context?: number
 }
 
 export interface Cache {
   readonly updated: number
+  /** The installed models CavCode can use: its own, then CavChat's that call tools (`chat`). */
   readonly models: readonly CachedModel[]
+  /** The catalog entries CavCode offers. */
   readonly catalog?: readonly CatalogModel[]
+  /** The catalog entries only CavChat offers; they name CavChat's installed models. */
+  readonly shared?: readonly CatalogModel[]
+  /** CavChat's installed models that CavCode cannot use. */
+  readonly others?: readonly OtherModel[]
+}
+
+/** The note CavCode shows next to a CavChat model it can use, and the reason it cannot use the others. */
+export const chatNote = "chat model — less reliable for coding"
+export const otherNote = "can't use tools"
+
+/** Every catalog entry the cache knows: CavCode's and CavChat's. */
+export function knownEntries(cache: Cache) {
+  return [...(cache.catalog ?? []), ...(cache.shared ?? [])]
+}
+
+/** An installed model of either group, with its catalog entry when there is one, for listing and removal. */
+export function findInstalled(cache: Cache, id: string) {
+  const usable = cache.models.find((model) => model.id === id)
+  const other = cache.others?.find((model) => model.id === id)
+  if (!usable && !other) return undefined
+  const entry = knownEntries(cache).find((item) => item.id === id)
+  return {
+    id,
+    name: usable?.name ?? other?.name ?? id,
+    usable: Boolean(usable),
+    chat: Boolean(usable?.chat || other),
+    // A CavChat model with no catalog entry is still CavChat's: removing it removes it there.
+    entry: entry ?? (usable?.chat || other ? { id, name: usable?.name ?? other?.name, products: ["chat"] } : undefined),
+  }
 }
 
 export function cached(): Cache {
@@ -173,29 +221,70 @@ function capability(value: InstalledModel["capabilities"], name: "tools" | "visi
   return (value as Record<string, boolean | undefined> | undefined)?.[name]
 }
 
-/** The cache of the installed models CavCode can use, from the runtime's list and CavCode's catalog entries. */
+/** CavChat's installed models, those CavCode can use (they call tools) first. */
+export function fromCavchat(cache: Cache) {
+  const entries = new Map(knownEntries(cache).map((entry) => [entry.id, entry]))
+  return [
+    ...cache.models
+      .filter((model) => model.chat)
+      .map((model) => ({
+        id: model.id,
+        name: model.name,
+        size: entries.get(model.id)?.size_bytes,
+        context: model.context,
+        usable: true,
+      })),
+    ...(cache.others ?? []).map((model) => ({ ...model, usable: false })),
+  ]
+}
+
+/**
+ * The cache of the installed models, from the runtime's list and the whole catalog: CavCode's own models, then
+ * CavChat's that call tools (usable, marked `chat`), and apart the CavChat models it cannot use.
+ */
 export function build(models: readonly InstalledModel[], entries: readonly CatalogModel[]): Cache {
   const byId = new Map(entries.map((entry) => [entry.id, entry]))
+  // Without `products` on the runtime's entry, a model is CavCode's when the catalog gives it to CavCode (or, with no
+  // catalog at all, offline and never fetched, when nothing says otherwise).
+  const ours = (model: InstalledModel, entry: CatalogModel | undefined) =>
+    model.products ? forCode(model) : entry ? forCode(entry) : !entries.length
+  const cachedModel = (model: InstalledModel, entry: CatalogModel | undefined, tools: boolean): CachedModel => ({
+    id: model.id,
+    name: entry?.name ?? model.name ?? model.id,
+    family: entry?.family,
+    context: model.context_length ?? entry?.context_length ?? 32_768,
+    tools,
+    vision: capability(model.capabilities, "vision") ?? entry?.capabilities?.vision ?? false,
+    reasoning: capability(model.capabilities, "reasoning") ?? entry?.capabilities?.reasoning ?? false,
+    ...(entry?.sampling ? { sampling: entry.sampling } : {}),
+  })
+  const code: CachedModel[] = []
+  const chat: CachedModel[] = []
+  const others: OtherModel[] = []
+  for (const model of models) {
+    const entry = byId.get(model.id)
+    const tools = capability(model.capabilities, "tools") ?? entry?.capabilities?.tools
+    const kind = model.kind ?? entry?.kind
+    if (ours(model, entry)) code.push(cachedModel(model, entry, tools ?? true))
+    else if (tools === true && (kind === undefined || kind === "chat"))
+      chat.push({ ...cachedModel(model, entry, true), chat: true })
+    else
+      others.push({
+        id: model.id,
+        name: entry?.name ?? model.name ?? model.id,
+        ...(kind ? { kind } : {}),
+        ...((entry?.size_bytes ?? model.size_bytes) ? { size: entry?.size_bytes ?? model.size_bytes } : {}),
+        ...((model.context_length ?? entry?.context_length)
+          ? { context: model.context_length ?? entry?.context_length }
+          : {}),
+      })
+  }
   return {
     updated: Date.now(),
-    catalog: entries,
-    models: models
-      // Without `products` on the runtime's entry, a model is CavCode's when its catalog lists it (or, with no catalog
-      // at all, offline and never fetched, when nothing says otherwise).
-      .filter((model) => (model.products ? forCode(model) : byId.has(model.id) || !entries.length))
-      .map((model) => {
-        const entry = byId.get(model.id)
-        return {
-          id: model.id,
-          name: entry?.name ?? model.id,
-          family: entry?.family,
-          context: model.context_length ?? entry?.context_length ?? 32_768,
-          tools: capability(model.capabilities, "tools") ?? entry?.capabilities?.tools ?? true,
-          vision: capability(model.capabilities, "vision") ?? entry?.capabilities?.vision ?? false,
-          reasoning: capability(model.capabilities, "reasoning") ?? entry?.capabilities?.reasoning ?? false,
-          ...(entry?.sampling ? { sampling: entry.sampling } : {}),
-        }
-      }),
+    catalog: entries.filter(forCode),
+    shared: entries.filter((entry) => !forCode(entry)),
+    models: [...code, ...chat],
+    others,
   }
 }
 
@@ -203,7 +292,9 @@ function store(next: Cache) {
   const previous = cached()
   if (
     JSON.stringify(previous.models) !== JSON.stringify(next.models) ||
-    JSON.stringify(previous.catalog) !== JSON.stringify(next.catalog)
+    JSON.stringify(previous.catalog) !== JSON.stringify(next.catalog) ||
+    JSON.stringify(previous.shared) !== JSON.stringify(next.shared) ||
+    JSON.stringify(previous.others) !== JSON.stringify(next.others)
   )
     writeJson(Paths.models, next)
   return next
@@ -212,7 +303,7 @@ function store(next: Cache) {
 /** Refreshes the cache file from the running runtime. */
 export async function sync(endpoint?: Endpoint) {
   const live = endpoint ?? (await ensure())
-  const [models, entries] = await Promise.all([installed(live), catalog(live).catch(() => cached().catalog ?? [])])
+  const [models, entries] = await Promise.all([installed(live), fullCatalog(live).catch(() => knownEntries(cached()))])
   return store(build(models, entries))
 }
 
@@ -220,15 +311,15 @@ const lookedUp = new Set<string>()
 
 /**
  * Updates the cache file from the installed list of an `installed` event (MODELS.md §4). The cached catalog names the
- * models; a model it does not know (new in the catalog, or CavChat's own) sends CavCode to the runtime's catalog once.
+ * models; a model it does not know (new in the catalog) sends CavCode to the runtime's catalog once.
  */
 export async function applyInstalled(models: readonly InstalledModel[], endpoint: Endpoint) {
-  let entries = cached().catalog ?? []
+  let entries = knownEntries(cached())
   const known = new Set(entries.map((entry) => entry.id))
-  const unknown = models.filter((model) => !known.has(model.id) && forCode(model) && !lookedUp.has(model.id))
+  const unknown = models.filter((model) => !known.has(model.id) && !lookedUp.has(model.id))
   if (!entries.length || unknown.length) {
     for (const model of unknown) lookedUp.add(model.id)
-    entries = await catalog(endpoint).catch(() => entries)
+    entries = await fullCatalog(endpoint).catch(() => entries)
   }
   return store(build(models, entries))
 }

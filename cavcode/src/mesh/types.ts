@@ -50,9 +50,11 @@ export interface CatalogModel {
   readonly update_available?: boolean
 }
 
-/** An installed model (`GET /v1/models`). */
+/** An installed model (`GET /v1/models`); the runtime copies `name` and `size_bytes` from the catalog. */
 export interface InstalledModel {
   readonly id: string
+  readonly name?: string
+  readonly size_bytes?: number
   readonly context_length?: number
   readonly capabilities?: Capabilities | readonly string[]
   readonly kind?: string
