@@ -1,13 +1,67 @@
-// CLI entry point hooks. Hook: packages/cli/src/index.ts.
+// CLI entry point hooks: the command tree, the version and the services CavCode replaces.
+// Hook: packages/cli/src/index.ts (FORK.md §2, H5).
 import "./env"
+import { Command } from "effect/cli"
+import { Layer } from "effect"
+import type { Runtime } from "../../../packages/cli/src/framework/runtime"
+import type { Spec } from "../../../packages/cli/src/framework/spec"
 import { Updater } from "../../../packages/cli/src/services/updater"
-import { OPENCODE_VERSION } from "../../../packages/cli/src/version"
-import pkg from "../../package.json"
+import { Brand } from "../brand"
+import { Handlers as OurHandlers } from "../cli/handlers"
+import { Ours } from "../cli/commands"
+import { locked } from "../lock/switch"
+import { prepareService } from "../service-port"
 
-type Pair<Root, Handlers> = readonly [Root, Handlers]
+type Handlers = ReturnType<typeof Runtime.handlers>
+
+/** Upstream commands CavCode keeps, in upstream order. Commands a new upstream release adds stay out until reviewed. */
+export const keptCommands = [
+  "upgrade",
+  "acp",
+  "api",
+  "debug",
+  "mcp",
+  "stats",
+  "mini",
+  "run",
+  "session",
+  "service",
+  "reload",
+  "serve",
+]
+/** Upstream commands CavCode replaces with its own, at the same place. */
+const replaced: Record<string, readonly string[]> = {
+  uninstall: ["uninstall"],
+  auth: ["login", "logout", "whoami"],
+  models: ["models", "remote"],
+}
+
+function tree<Root extends Spec.Any>(root: Root) {
+  const ours = Ours.commands as Record<string, Spec.Any>
+  const commands: Record<string, Spec.Any> = {}
+  for (const [name, node] of Object.entries(root.commands as Record<string, Spec.Any>)) {
+    if (keptCommands.includes(name)) commands[name] = node
+    for (const own of replaced[name] ?? []) if (ours[own]) commands[own] = ours[own]
+  }
+  for (const [name, node] of Object.entries(ours)) commands[name] ??= node
+  const spec = root.spec.pipe(
+    Command.withDescription(`${Brand.name}: a coding agent that runs on your computer, built on opencode`),
+  )
+  return { ...root, spec, commands } as unknown as Root
+}
 
 export const CavcodeCli = {
-  commands: <Root, Handlers>(root: Root, handlers: Handlers): Pair<Root, Handlers> => [root, handlers],
-  version: `${OPENCODE_VERSION} (opencode ${pkg.upstream.tag.replace(/^v/, "")})`,
-  layer: Updater.layer,
+  commands: <Root extends Spec.Any>(root: Root, handlers: Handlers): readonly [Root, Handlers] => {
+    if (!locked) return [root, handlers]
+    const next = tree(root)
+    return [
+      next,
+      [
+        ...handlers.map((handler) => (handler.spec === root.spec ? { ...handler, spec: next.spec } : handler)),
+        ...OurHandlers,
+      ],
+    ]
+  },
+  version: `${Brand.version} (opencode ${Brand.opencode})`,
+  layer: Layer.effectDiscard(prepareService).pipe(Layer.provideMerge(Updater.layer)),
 }

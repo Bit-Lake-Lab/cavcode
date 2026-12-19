@@ -33,6 +33,7 @@
       "name": "@cavcode/cavcode",
       "version": "0.1.0",
       "dependencies": {
+        "@clack/prompts": "1.0.0-alpha.1",
         "@effect/platform-node": "catalog:",
         "@opencode/client": "workspace:*",
         "@opencode/core": "workspace:*",

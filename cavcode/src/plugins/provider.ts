@@ -1,0 +1,117 @@
+// The `cavs` provider: the models installed in the local runtime, and nothing else (FORK.md §3.3).
+import { define } from "@opencode/plugin/effect/plugin"
+import { Duration, Effect, Schedule } from "effect"
+import { Model } from "@opencode/core/model"
+import type { PluginInternal } from "@opencode/core/plugin/internal"
+import { Mesh } from "../mesh/ensure"
+import { MeshClient } from "../mesh/client"
+import { Paths } from "../paths"
+import { mtime } from "../util/json-file"
+import { providerID } from "../lock/policy"
+
+// Requests leave with this address and the `http.request` hook points them at the live runtime. If the hook did not
+// run, the request fails on this machine instead of going anywhere else.
+const placeholder = "http://127.0.0.1:9/v1"
+
+function errorResponse(status: number, code: string, message: string) {
+  return new Response(JSON.stringify({ error: { message, type: "invalid_request_error", code } }), {
+    status,
+    headers: { "content-type": "application/json" },
+  })
+}
+
+export const ProviderPlugin = define({
+  id: "cavcode.provider.cavs",
+  effect: Effect.fn(function* (ctx) {
+    const loaded = { models: MeshClient.cached().models, stamp: mtime(Paths.models) }
+
+    yield* ctx.provider.transform((providers) => {
+      providers.update(providerID, (provider) => {
+        provider.name = "CavCode"
+        provider.activation = "enabled"
+        provider.package = "@opencode/ai/providers/openai-compatible"
+        provider.settings = { baseURL: placeholder, provider: providerID, apiKey: "cavcode" }
+        provider.integrationID = undefined
+      })
+      for (const model of providers.get(providerID)?.models.values() ?? []) {
+        if (!loaded.models.some((item) => item.id === model.id)) providers.models.remove(providerID, model.id)
+      }
+      for (const item of loaded.models) {
+        providers.models.update(providerID, item.id, (model) => {
+          model.modelID = Model.ID.make(item.id)
+          model.name = item.name
+          model.family = item.family ? Model.Family.make(item.family) : undefined
+          model.capabilities = {
+            tools: item.tools,
+            input: ["text", ...(item.vision ? (["image"] as const) : [])],
+            output: ["text"],
+          }
+          model.limit.context = item.context
+          model.limit.output = Math.min(16_384, Math.floor(item.context / 4))
+          model.cost = []
+          model.compatibility = { maxTokensField: "max_tokens", supportsPromptCacheKey: false }
+        })
+      }
+    })
+
+    // The CLI, the TUI and this plugin rewrite the cache file whenever they see the runtime's model list change.
+    const watch = Effect.gen(function* () {
+      const stamp = mtime(Paths.models)
+      if (stamp === loaded.stamp) return
+      loaded.stamp = stamp
+      const next = MeshClient.cached().models
+      if (JSON.stringify(next) === JSON.stringify(loaded.models)) return
+      loaded.models = next
+      yield* ctx.provider.reload()
+    })
+    yield* watch.pipe(Effect.repeat(Schedule.spaced(Duration.seconds(2))), Effect.forkScoped)
+
+    // Refresh the cache once if the runtime already runs; never start it just to list models.
+    yield* Effect.promise(async () => {
+      const endpoint = await Mesh.current()
+      if (endpoint) await MeshClient.sync(endpoint).catch(() => undefined)
+    }).pipe(Effect.andThen(watch), Effect.forkScoped)
+
+    yield* ctx.session.hook(
+      "http.request",
+      (event) =>
+        Effect.promise(async () => {
+          try {
+            const endpoint = await Mesh.ensure()
+            const url = new URL(event.request.url)
+            const target = new URL(endpoint.url)
+            url.protocol = target.protocol
+            url.host = target.host
+            const request = new Request(url.toString(), event.request)
+            request.headers.set("authorization", `Bearer ${endpoint.token}`)
+            event.request = request
+          } catch (error) {
+            event.response = errorResponse(
+              400,
+              "runtime_unavailable",
+              error instanceof Error ? error.message : "The model runtime is not available",
+            )
+          }
+        }),
+      { providerID },
+    )
+
+    yield* ctx.session.hook(
+      "http.response",
+      (event) =>
+        Effect.promise(async () => {
+          if (event.response.status !== 404) return
+          const text = await event.response.clone().text()
+          if (!text.includes("model_not_installed")) return
+          const model = event.model.id
+          event.response = errorResponse(
+            404,
+            "model_not_installed",
+            `The model ${model} is not installed. Download it with /download in CavCode, or run: cavcode models pull ${model}`,
+          )
+          await Effect.runPromise(Effect.promise(() => MeshClient.sync().catch(() => undefined)))
+        }),
+      { providerID },
+    )
+  }),
+} satisfies PluginInternal.InternalPlugin)

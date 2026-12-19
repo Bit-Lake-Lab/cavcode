@@ -6,5 +6,6 @@ export const CavcodeBuild = {
   plugins: (_target: { readonly os: string; readonly arch: string }): BunPlugin[] => [],
   define: {
     OPENCODE_CLI_NAME: "'cavcode'",
+    CAVCODE_BUILD: "true",
   } as Record<string, string>,
 }

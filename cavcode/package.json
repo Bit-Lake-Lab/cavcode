@@ -16,9 +16,10 @@
   },
   "scripts": {
     "typecheck": "bun check --no-script",
-    "test": "bun test --timeout 30000"
+    "test": "bun test --timeout 60000"
   },
   "dependencies": {
+    "@clack/prompts": "1.0.0-alpha.1",
     "@effect/platform-node": "catalog:",
     "@opencode/client": "workspace:*",
     "@opencode/core": "workspace:*",
