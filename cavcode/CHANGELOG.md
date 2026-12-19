@@ -16,6 +16,16 @@
   - Each report says which CavCode, system, terminal, model runtime and model
     it comes from. It never includes prompts, chats, code, file paths or
     project names.
+- Direct connections: a CavChat app on the same network as this computer
+  connects to it directly instead of going through the relay, and moves back
+  to the relay by itself when the direct connection fails. Only apps signed
+  in to the same account can connect, with a one-time secret sent through the
+  encrypted relay channel; CavCode listens only while an app sets one up and
+  only takes connections from private networks. If the relay drops while a
+  device is connected directly, the device keeps working and reconnects to
+  the relay without reloading. `cavcode remote status` and `/remote` show
+  each device's path. On by default; `cavcode remote on --no-direct` turns
+  them off and `--direct` turns them on again.
 
 ## 0.2.1
 

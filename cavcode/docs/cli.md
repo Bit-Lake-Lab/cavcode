@@ -70,9 +70,9 @@ message).
 | `cavcode models pull <id>`                                                     | Download a model (the first one becomes the default). A download of the same model already running, in CavChat for instance, is joined                               |
 | `cavcode models use <id>`                                                      | Make a downloaded model the default                                                                                                                                  |
 | `cavcode models rm <id> [-f]`                                                  | Delete a downloaded model (alias `remove`). It is removed from CavChat too, so it asks first; `--force`/`-f` skips the question (needed without a terminal)          |
-| `cavcode remote on`                                                            | Let the CavChat apps of your account reach this computer; run in a project folder, it also offers that project to the apps                                           |
+| `cavcode remote on [--direct \| --no-direct]`                                  | Let the CavChat apps of your account reach this computer; run in a project folder, it also offers that project to the apps. `--no-direct` keeps them on the relay    |
 | `cavcode remote off`                                                           | Turn remote access off and disconnect every device                                                                                                                   |
-| `cavcode remote status`                                                        | Show remote access, this computer's key fingerprint and the connected devices with theirs                                                                            |
+| `cavcode remote status`                                                        | Show remote access, direct connections, this computer's key fingerprint and the connected devices with theirs and their path                                         |
 | `cavcode issue`                                                                | Report a bug, a problem or an idea to Bit Lake Lab Support; asks first ([Reporting an issue](#reporting-an-issue))                                                   |
 | `cavcode upgrade [<version>]`                                                  | Install the latest (or that) release. Alias `update`                                                                                                                 |
 | `cavcode uninstall [--purge] [-f]`                                             | Remove CavCode, keeping sessions, settings and the account unless `--purge`; models always stay (CavChat shares them); `-f` skips the confirmation                   |
@@ -204,6 +204,31 @@ CavChat app shows the same)`: this computer's key, which the app shows in
   lowercase hex, in four groups joined by spaces, exactly as the apps show it
   (`cavcode/docs/remote-api.md` §2.7).
 
+## Direct connections
+
+With remote access on, a CavChat app on the same network as this computer
+connects to it directly instead of through the relay, which is faster and
+keeps the relay out of the traffic. The relay still introduces the two sides,
+and the app moves back to it when the direct connection fails; a session
+whose relay drops while it is direct keeps working for up to 10 minutes and
+picks up a new relay connection without a resync.
+
+- Only an app signed in to the same account can connect: the app receives a
+  one-time secret through the encrypted relay channel and must prove it on
+  the direct connection; anything else is closed without an answer.
+- CavCode listens on a random TCP port, only while an app is setting up a
+  direct connection, and only takes connections from private networks
+  (home and office networks, link-local, Tailscale-style `100.64.0.0/10`,
+  IPv6 ULA). A firewall may ask to allow it the first time.
+- `cavcode remote status` shows each device's path under `PATH`: `relay`,
+  `direct · this network`, or `… · relay lost, waiting` while it waits for
+  the relay. `/remote` shows the same next to each device.
+- Direct connections are on by default. `cavcode remote on --no-direct` turns
+  them off (devices on a direct connection move back to the relay without
+  dropping anything) and `cavcode remote on --direct` turns them on again;
+  both keep remote access on. `CAVCODE_REMOTE_DIRECT=0` keeps them off
+  whatever the setting says.
+
 ## Settings
 
 There is no project configuration file in 0.2.0 (no `cavcode.json` in the
@@ -216,6 +241,7 @@ editing by hand:
 | `model`          | `cavcode models use`, the first download                                                                         |
 | `remote.enabled` | `cavcode remote on/off`, `/remote`                                                                               |
 | `remote.name`    | not set by any command in 0.2.0; when present, the name the apps show for this computer (default: the host name) |
+| `remote.direct`  | `cavcode remote on --direct/--no-direct`; `false` keeps the apps on the relay (default: direct connections on)   |
 
 The shared models folder may hold a `config.json` written by hand or by a setup
 script: `{"source": "<url>"}` makes both CavCode and CavChat download models
@@ -257,6 +283,7 @@ Answering "always" in the interface does the same for that folder.
 | `CAVCHAT_RUNTIME_DIR`            | The models folder shared with CavChat (default in Paths, below); set the same value for both apps |
 | `CAVCODE_MODELS_DIR`             | Older name of `CAVCHAT_RUNTIME_DIR`, still read; `CAVCHAT_RUNTIME_DIR` wins when both are set     |
 | `CAVCODE_REMOTE=0`               | Keeps remote access off whatever the setting says                                                 |
+| `CAVCODE_REMOTE_DIRECT=0`        | Keeps direct connections off (every device on the relay) whatever the setting says                |
 | `CAVCODE_DISABLE_UPDATE_CHECK=1` | No "new version" notice                                                                           |
 | `CAVCODE_INSTALL_DIR`            | Install directory for the installer and `cavcode upgrade`                                         |
 

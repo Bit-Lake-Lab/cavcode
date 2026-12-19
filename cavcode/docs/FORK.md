@@ -80,9 +80,17 @@ differ (runtime folder, catalog file, API level, events).
    - It opens a WebSocket to the relay and encrypts end to end
      (`cavcode-remote/1`).
    - It forwards an **allowlist** of `/api/*` routes to the service's own
-     loopback listener with Basic auth, so no new port opens.
+     loopback listener with Basic auth; the API itself never listens beyond
+     loopback.
    - It is **off by default**. Turn it on with `/remote` or
      `cavcode remote on`.
+   - With remote access on, apps on the same network can switch a channel to
+     a **direct connection** (`cavcode-path/1`, cavchat-cloud
+     `docs/DIRECT.md`): a TCP listener on a random port, open only while an
+     app sets one up, taking only private sources and only connections that
+     prove a one-time secret sent through the relay channel. On by default;
+     `cavcode remote on --no-direct` or `CAVCODE_REMOTE_DIRECT=0` turns it
+     off.
    - The protocol the app follows is in `cavcode/docs/remote-api.md`.
 9. **Release.**
    - All 5 targets are cross-compiled from this Mac with Bun.
@@ -330,7 +338,8 @@ cavcode/                         workspace package @cavcode/cavcode (deps: works
     mesh/                        ensure/spawn/reuse cavs-mesh, client (catalog, pull SSE, delete), RAM pick
     provider/                    the `cavs` provider plugin
     account/                     CavChat integration (device link, Identity Toolkit, refresh, heartbeat), API client
-    remote/                      relay socket, cavcode-remote/1 crypto, tunnel, route allowlist
+    remote/                      relay socket, sessions, cavcode-remote/1 crypto, tunnel, route allowlist
+      direct/                    cavcode-path/1: offers, LAN listener, handshake, frames, path switching
     updater/                     Updater.Service for our release API
     tui/                         TUI plugins: /download, /remote, /issue, first-run, status slot, account notices
     cli/                         models, login/logout/whoami, remote, issue, upgrade/uninstall handlers
@@ -341,7 +350,8 @@ cavcode/                         workspace package @cavcode/cavcode (deps: works
     overrides/                   modules swapped at bundle time (empty models catalog, parsers config)
     rewrites.ts, brand.lock      bundle-time string rewrites + reviewed lock
     hosts.lock                   reviewed URL hosts in the compiled binary
-  script/                        sync-upstream.sh, bump-mesh.ts, release.ts, check-*.ts, egress-docker.sh
+  script/                        sync-upstream.sh, bump-mesh.ts, release.ts, check-*.ts, egress-docker.sh,
+                                 dev-remote-host.ts (a host on a fake relay, for testing the apps)
   install/                       install.sh, install.ps1 (served by the website)
   test/                          bun tests + fakes (fake mesh, fake cloud/relay, remote test client)
   docs/                          FORK.md (this), remote-api.md, RELEASING.md

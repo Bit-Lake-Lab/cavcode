@@ -98,15 +98,16 @@ The plaintext of every data frame is one UTF-8 JSON object with a `t` field.
 
 ### 3.1 Kinds
 
-| `t`     | Direction     | Fields                                    | Meaning                                                                                                                   |
-| ------- | ------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `req`   | client → host | `id`, `method`, `path`, `query?`, `body?` | One HTTP request                                                                                                          |
-| `res`   | host → client | `id`, `status`, `body`                    | Its response. Also sent for a `sub` that could not be opened.                                                             |
-| `sub`   | client → host | `id`, `path`, `query?`                    | Opens an event stream (SSE route)                                                                                         |
-| `evt`   | host → client | `id`, `data`                              | One event of stream `id`                                                                                                  |
-| `end`   | host → client | `id`, `reason?`                           | Stream `id` ended (`"unsub"`, `"closed"`, `"error"`). After `"closed"` or `"error"`, re-subscribe and resync (section 8). |
-| `unsub` | client → host | `id`                                      | Closes stream `id`                                                                                                        |
-| `frag`  | both          | `more`, `data`                            | A fragment of a larger message (3.3)                                                                                      |
+| `t`      | Direction     | Fields                                    | Meaning                                                                                                                   |
+| -------- | ------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `req`    | client → host | `id`, `method`, `path`, `query?`, `body?` | One HTTP request                                                                                                          |
+| `res`    | host → client | `id`, `status`, `body`                    | Its response. Also sent for a `sub` that could not be opened.                                                             |
+| `sub`    | client → host | `id`, `path`, `query?`                    | Opens an event stream (SSE route)                                                                                         |
+| `evt`    | host → client | `id`, `data`                              | One event of stream `id`                                                                                                  |
+| `end`    | host → client | `id`, `reason?`                           | Stream `id` ended (`"unsub"`, `"closed"`, `"error"`). After `"closed"` or `"error"`, re-subscribe and resync (section 8). |
+| `unsub`  | client → host | `id`                                      | Closes stream `id`                                                                                                        |
+| `frag`   | both          | `more`, `data`                            | A fragment of a larger message (3.3)                                                                                      |
+| `path.*` | both          | `v`, …                                    | Direct paths: negotiation, switching, keepalive and resume (3.6). Unknown `path.*` kinds are ignored.                     |
 
 **Field rules:**
 
@@ -187,6 +188,98 @@ as API errors.
 | 429    | `TooManyRequestsError` | Over the in-flight or stream limits                                            |
 | 502    | `HostError`            | The host could not reach its own service, also while it starts or stops        |
 | 504    | `TimeoutError`         | No answer within 60 s                                                          |
+
+### 3.6 Direct paths (`cavcode-path/1`)
+
+The keys, frames and rules are in `cavchat-cloud/docs/DIRECT.md` §3; its
+test vectors are copied in `cavcode/test/fixtures/direct-vectors.json`. This
+section says what the host does. A client that never sends `path.hello`
+stays on the relay exactly as before.
+
+**Relay features.** `registered` and `opened` may carry `features` (an array
+of strings) and `iroh_relays`. The host sends `{"type":"path","channel","path"}`
+reports (`relay`, `lan`, `iroh`) only when the relay lists `path-report`,
+at most one a second per channel, with the path the host writes on.
+
+**Messages.** All carry `"v":1`; a message of another version is ignored.
+
+| `t`              | Direction     | Fields                                    | Host behaviour                                                                                                       |
+| ---------------- | ------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `path.hello`     | client → host | `paths` (`["lan"]`, `iroh` ignored today) | Answered with `path.offer` on the path the host writes on.                                                           |
+| `path.offer`     | host → client | `offer`, `secret`, `expires_in`, `lan`    | `lan` lists up to 8 `{host, port}` (private IPv4, `100.64/10`, ULA; the default-route interface first).              |
+| `path.offer`     | host → client | `refused`                                 | `disabled` (direct off), `unavailable` (no `lan` asked, no address, no port, or the relay is gone), `busy` (4 open). |
+| `path.switch`    | both          | `path` (`relay`, `lan`), `conn?`          | The sender's last message on its current path in that direction (3.6.2).                                             |
+| `path.lost`      | both          | `conn`, `reason`                          | Always on the relay, read at once, never held for ordering (3.6.3).                                                  |
+| `path.resume`    | client → host | `offer`, `proof`                          | Only as the first message of a new channel (3.6.4).                                                                  |
+| `path.resumed`   | host → client | `ok`                                      | The answer to `path.resume`; read at once, like `path.lost`.                                                         |
+| `path.auth`      | both          | `role` (`client`, `host`)                 | Frame 0 of a direct connection in each direction.                                                                    |
+| `path.ping/pong` | both          | none                                      | Keepalive on a direct connection (3.6.3).                                                                            |
+
+#### 3.6.1 Connecting
+
+- The host starts its LAN listener with the first offer, on a random TCP port
+  (dual stack), and stops it when no offer is open and no handshake is
+  running, so each offer carries the current port. Established connections
+  outlive the listener.
+- An offer is single use and expires 60 s after it is sent; a channel has at
+  most 4 open. The first connection that proves it wins; any other
+  connection with the same offer is closed.
+- The listener takes only private, loopback, link-local, `100.64/10` and ULA
+  sources, at most 16 connections in handshake at once, 5 s to send the
+  37-byte preamble (`CVP1`, `0x01`, offer, conn) and frame 0. A wrong
+  preamble, an unknown or expired offer, or a frame 0 that does not open
+  closes the socket without an answer; 10 such failures from one address in a
+  minute refuse that address for a minute.
+- After frame 0 the host writes its own `path.auth` as frame 0 of its
+  direction and then `path.switch {path:"lan", conn}` as its last message on
+  the relay: from then on it writes on the connection.
+
+#### 3.6.2 Order and switching
+
+- Each direction switches on its own, make-before-break: a side writes
+  `path.switch` as the last message on the old path and everything after it
+  on the new one. The reader delivers in order: what arrives on the new path
+  before the old path's `path.switch` waits (up to 16 MiB per path; beyond
+  that the connection is dropped as lost).
+- When the client writes `path.switch {path:"relay"}` on the connection (a
+  planned move back), the host follows: it writes its own switch to the relay
+  on the connection and closes it once neither direction uses it. Turning
+  direct connections off on the computer does the same from the host's side.
+
+#### 3.6.3 Loss
+
+- The host sends `path.ping` after 15 s without writing on a connection,
+  answers `path.ping` with `path.pong`, and treats 45 s without receiving
+  anything, a close, a frame that does not open or a peer that does not read
+  (32 MiB queued) as a loss.
+- On a loss the host writes `path.lost {conn, reason}` on the relay before
+  anything else, then writes on the relay. Every open stream ends **without**
+  an `end` message and the fragment buffer is cleared; requests in flight
+  still get their `res`. The client re-subscribes and resyncs (section 8).
+- A `path.lost` from the client moves the host back to the relay the same
+  way, without answering with its own.
+
+#### 3.6.4 Relay drop and resume
+
+- If the host's relay socket closes (any code but `4401`) while it writes on
+  a direct connection, the session stays alive for 10 minutes, served on the
+  connection, which is then read even if the client's switch never arrived.
+  Offers are refused `unavailable` meanwhile. `4401` ends everything.
+- A relay `close` of a channel always ends its session and connection: a
+  client whose own relay socket failed cannot resume and gets
+  `path.resumed {ok:false}`.
+- The client resumes by opening a new channel and sending `path.resume
+{offer, proof}` as its first message (`proof` per DIRECT.md §3.8, over the
+  new channel id). The host checks the proof in constant time against the
+  detached session that holds a connection from that offer and the same
+  device id; on success it sends `path.resumed {ok:true}` on the new channel
+  and both directions stay on the connection, with streams and requests
+  intact (no resync needed). Otherwise `{ok:false}` and the new channel is an
+  ordinary one.
+
+**Testing overrides (host).** `CAVCODE_DIRECT_ADDRESSES` (comma-separated
+hosts) replaces the addresses in offers, `CAVCODE_DIRECT_PORT` fixes the
+listener port; `cavcode/script/dev-remote-host.ts` uses both.
 
 ---
 
@@ -694,6 +787,8 @@ trust REST.
     resync on return.
   - Alternatively, for one session, replay the log stream with
     `after=<last durable seq seen>` to avoid re-reading pages.
+- **Direct paths (3.6):** after `path.lost`, re-subscribe and resync as for
+  `end` with `closed`. After `path.resumed {ok:true}` nothing needs a resync.
 - **Relay close codes:**
   - `4404` (host left): show the host as offline and poll
     `GET /v1/remote/hosts`.
