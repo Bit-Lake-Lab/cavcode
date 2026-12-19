@@ -37,5 +37,19 @@ export const Uninstall = Spec.make("uninstall", {
   },
 })
 
+export const Login = Spec.make("login", {
+  description: "Sign in with your CavChat account",
+  params: {
+    browser: Flag.Boolean("browser").pipe(
+      Flag.withDescription("Open the sign-in page in the browser (--no-browser to only print it)"),
+      Flag.withDefault(true),
+    ),
+  },
+})
+
+export const Logout = Spec.make("logout", { description: "Sign out of your CavChat account on this computer" })
+
+export const Whoami = Spec.make("whoami", { description: "Show the CavChat account CavCode is signed in with" })
+
 /** A root only used to collect the handlers of CavCode's commands. */
-export const Ours = Spec.make("cavcode", { commands: [Models, Uninstall] })
+export const Ours = Spec.make("cavcode", { commands: [Login, Logout, Whoami, Models, Uninstall] })
