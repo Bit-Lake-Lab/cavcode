@@ -1,0 +1,12 @@
+{
+  "client_id": "https://cavchat.bitlakelab.com/code/oauth/client.json",
+  "client_name": "CavCode",
+  "client_uri": "https://cavchat.bitlakelab.com/code",
+  "logo_uri": "https://cavchat.bitlakelab.com/code/oauth/logo.png",
+  "application_type": "native",
+  "redirect_uris": ["http://127.0.0.1/callback", "http://localhost/callback", "http://127.0.0.1/mcp/oauth/callback"],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none",
+  "token_endpoint_auth_methods_supported": ["none"]
+}

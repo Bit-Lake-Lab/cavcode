@@ -11,6 +11,14 @@ export interface Capabilities {
   readonly reasoning?: boolean
 }
 
+/** Sampling defaults from the model card, sent with each request unless the request already sets them. */
+export interface Sampling {
+  readonly temperature?: number
+  readonly top_p?: number
+  readonly top_k?: number
+  readonly min_p?: number
+}
+
 /** An entry of the hub's catalog as the runtime serves it (`GET /v1/catalog`). */
 export interface CatalogModel {
   readonly id: string
@@ -23,7 +31,8 @@ export interface CatalogModel {
   readonly context_length?: number
   readonly capabilities?: Capabilities
   readonly min_ram_gb?: number
-  readonly recommended?: "small" | "medium" | "large" | string
+  readonly recommended?: "small" | "medium" | "large" | string | null
+  readonly sampling?: Sampling
   readonly installed?: boolean
   readonly installed_version?: string | null
   readonly update_available?: boolean

@@ -1,6 +1,8 @@
 # Upstream paths deleted from the fork (re-deleted on every sync by cavcode/script/sync-upstream.sh).
 # One path or git pathspec per line; see cavcode/docs/FORK.md §1.4.
 .github
+# Upstream's build script reads the team list at startup (packages/script/src/index.ts).
+:(exclude).github/TEAM_MEMBERS
 packages/desktop
 packages/cli-rs
 packages/ai-rs

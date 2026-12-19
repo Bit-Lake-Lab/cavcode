@@ -7,7 +7,9 @@ drive it remotely. The cross-repository contract is
 `cavchat-cloud/docs/CAVCODE.md`, called "the contract" below. This file covers
 how the fork is built and kept in sync.
 
-Status: **design (phase 1)**. Nothing here is implemented yet.
+Status: **implemented (v0.1.0)**. This file started as the phase-1 design; the
+sections below now describe what was built, and say so where the design
+changed. The day-to-day sync procedure is in [`SYNC.md`](SYNC.md).
 
 - Line numbers refer to upstream tag `v2.6.4`, the base.
 - All churn figures were measured on `upstream/dev` on 2026-12-18.
@@ -95,8 +97,9 @@ Status: **design (phase 1)**. Nothing here is implemented yet.
 - `main` = `v2.6.4` + prune + hooks + `cavcode/`. Releases are tagged
   `cavcode-v0.1.0`. Never use plain `v*`: those names belong to upstream tags
   we fetch.
-- `cavcode/UPSTREAM` holds the last merged upstream tag, e.g. `v2.6.4`. It is
-  the single source for "which opencode are we" (version string, sync base).
+- `upstream.tag` in `cavcode/package.json` holds the last merged upstream tag,
+  e.g. `v2.6.4`. It is the single source for "which opencode are we" (version
+  string, sync base). (The design called it `cavcode/UPSTREAM`.)
 - Work happens on branches merged into `main` by PR. A sync is a PR from
   `sync/<tag>`.
 
@@ -125,8 +128,8 @@ Rules:
 - `cavcode/script/check-hooks.ts` keeps a manifest of expected hook counts per
   file and fails if a marker is lost or an unlisted file differs from
   upstream:
-  - `git diff $(cat cavcode/UPSTREAM) -- . ':!cavcode' <prune paths>` must
-    list exactly these files.
+  - `git diff <upstream.tag> -- . ':!cavcode'` must list exactly the files of
+    `cavcode/build/hooks.manifest`, each with its count of `cavcode` lines.
 
 | #   | File                                             | Change                                                                                                                                                                                      | Lines | Commits 2 mo / 1 mo            |
 | --- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ------------------------------ |
@@ -174,8 +177,8 @@ v2.6.1 and v2.6.4.
 Kept on purpose:
 
 - `.github/TEAM_MEMBERS`, which `packages/script/src/index.ts:51-56` requires.
-- `.github/release/entitlements/cli.plist`, reused for codesign.
-- `.github/actions`.
+- (As built, `.github` is pruned except `TEAM_MEMBERS`; the codesign
+  entitlements are copied to `cavcode/build/entitlements.plist`.)
 - `specs/`, `patches/`, `script/`, `AGENTS.md`, `CONTRIBUTING.md`, `LICENSE`.
 
 Candidates to check in phase 2, pruned only if the tooling accepts it:
@@ -215,7 +218,7 @@ sync-upstream.sh [<tag>]        # default: newest vX.Y.Z tag on upstream
    - `bun --version` equals root `packageManager` (`bun@1.4.4` today). If it
      doesn't, print the exact install command and stop.
    - `git fetch upstream --tags`.
-2. `OLD=$(cat cavcode/UPSTREAM)`. `NEW=<tag>`. Then
+2. `OLD=<upstream.tag>`. `NEW=<tag>`. Then
    `git switch -c sync/$NEW main` and `git merge --no-ff --no-commit $NEW`.
    Conflicts are expected.
 3. **Re-prune.** `git rm -r -f -q --ignore-unmatch -- $(cat cavcode/prune.txt)`
@@ -231,21 +234,22 @@ sync-upstream.sh [<tag>]        # default: newest vX.Y.Z tag on upstream
 5. If HUMAN is not empty, stop. For each file, print the intent of its hook
    (from the table in 1.3), `git diff $OLD HEAD -- f`, and how to continue
    (`sync-upstream.sh --continue`).
-6. `echo $NEW > cavcode/UPSTREAM`, then `bun install` (regenerates `bun.lock`
+6. Record `NEW` as `upstream.tag`, then `bun install` (regenerates `bun.lock`
    without the pruned workspaces), then `git add -A`.
 7. **Checks.** Long jobs run under `nice`.
    - `check-hooks`: the hook manifest and the "only these files differ" rule.
    - `check-plugins`: compares upstream's built-in plugin IDs against our
      allowlist (section 3.1). New IDs are printed. They stay **dropped** until
      someone adds them to the allowlist.
-   - `check-commands`: the same for top-level CLI commands.
+   - The same for top-level CLI commands (part of `check-plugins` as built).
    - `bun turbo typecheck --concurrency=3`.
    - Our tests: `bun test` in `cavcode/`, which covers lock, egress, account,
      remote, mesh and updater with fakes.
    - The `check-remote-routes` test: every allowlisted remote route must still
      exist in `packages/protocol/openapi.json` with the same method.
-   - Upstream suites for util, schema, server, core and cli, minus the known
-     failures.
+   - Upstream suites (`cavcode/script/test-upstream.sh`, with `--full` only:
+     they take long and clash with a running dev service), minus
+     `cavcode/test/upstream-known-failures.txt`.
    - A host build (`--single`) followed by the ratchets:
      `cavcode/build/brand.lock` (rewritten literals) and
      `cavcode/build/hosts.lock` (URL hosts found in the binary). A ratchet
@@ -253,9 +257,10 @@ sync-upstream.sh [<tag>]        # default: newest vX.Y.Z tag on upstream
      `--accept-locks`.
    - The compiled smoke test: `cavcode --version`, `cavcode models list` and
      `cavcode run` against the fake mesh.
-8. `git commit -m "sync: merge upstream $NEW"`. The summary reports: upstream
-   commits merged, hooks re-applied, new plugin and command IDs, ratchet
-   diffs, and the test result.
+8. `git commit -m "Merge upstream opencode $NEW"` on `sync/$NEW`. A failing
+   check leaves the merge staged but uncommitted; fix it and run
+   `sync-upstream.sh --continue`. The PR is merged with a merge commit, never
+   squashed, so the next sync has the right merge base.
 
 ### 1.6 Validation (done in phase 1)
 
@@ -460,7 +465,7 @@ but with a dynamic endpoint:
      `GET {url}/health` returns `ok`, use it.
   2. Otherwise spawn `cavs-mesh` from `dirname(process.execPath)`, detached,
      with:
-     `serve --source https://models.bitlakelab.com --data-dir <data>/mesh --listen 127.0.0.1:0 --api-token <32 random bytes> --require "signed-by <pinned key>" --state-file <data>/mesh/serve.json --idle-exit 900`.
+     `serve --source https://cavchat-models.bitlakelab.com --data-dir <data>/mesh --listen 127.0.0.1:0 --api-token <32 random bytes> --require "signed-by <pinned key>" --state-file <data>/mesh/serve.json --idle-exit 900`.
      Wait for the `ready` line (30 s timeout), then **re-read the state file
      for the token**: a second `serve` may have found a live one and printed
      its URL.
@@ -510,7 +515,7 @@ but with a dynamic endpoint:
      of a tiny test model, and `cavcode run`.
    - The query log must stay within: `cavchat-api.bitlakelab.com`,
      `identitytoolkit.googleapis.com`, `securetoken.googleapis.com`,
-     `models.bitlakelab.com` (the Mesh), and the R2 download host.
+     `cavchat-models.bitlakelab.com` (the Mesh), and the R2 download host.
 4. **`hosts.lock`.** `strings` over the binary, keeping URL hosts. Some
    upstream code stays bundled but unreachable, for example the
    `opencode.ai/inference` strings in `ai/src/providers/opencode.ts`. So this
@@ -590,7 +595,7 @@ commands are dropped and reported):
 | Data dirs             | `~/.local/share/cavcode`, `~/.config/cavcode`, `~/.cache/cavcode`, `~/.local/state/cavcode` (XDG; `%APPDATA%`-style on Windows, as upstream)                                                                                                       | H1                                                                             |
 | Database              | `<data>/opencode.db` (internal name kept)                                                                                                                                                                                                          | —                                                                              |
 | Service               | own `service.json` in our state dir; own default port (0xCAFE, 0x7CAF on Windows)                                                                                                                                                                  | ServiceConfig                                                                  |
-| Version               | `OPENCODE_VERSION` = CavCode version (`0.1.0`), so the service version check and user agent stay consistent. `CAVCODE_OPENCODE_VERSION` comes from `cavcode/UPSTREAM`. `--version` prints `0.1.0 (opencode 2.6.4)`                                 | H5 `CavcodeCli.version`, H7 define                                             |
+| Version               | `OPENCODE_VERSION` = CavCode version (`0.1.0`), so the service version check and user agent stay consistent. The opencode version comes from `upstream.tag`. `--version` prints `0.1.0 (opencode 2.6.4)`                                           | H5 `CavcodeCli.version`, H7 define                                             |
 | Channel               | `OPENCODE_CHANNEL=latest` (release flags off)                                                                                                                                                                                                      | release script                                                                 |
 | Logo and name         | CavCode wordmark; terminal title, help and dialogs via rewrites                                                                                                                                                                                    | H4, 2.3                                                                        |
 | Agent identity        | system prompts say CavCode (rewrites on prompt `.txt` files)                                                                                                                                                                                       | 2.3                                                                            |
@@ -751,7 +756,7 @@ commands are dropped and reported):
   "version": "0.6.0",
   "commit": "<cavs-mesh commit>",
   "signing_key": "<hub key id>",
-  "hub": "https://models.bitlakelab.com",
+  "hub": "https://cavchat-models.bitlakelab.com",
   "targets": {
     "darwin-arm64": { "file": "cavs-mesh", "sha256": "…" },
     "darwin-x64": { "file": "cavs-mesh", "sha256": "…" },
@@ -794,7 +799,7 @@ The release reads only `mesh.json` and refuses mismatched hashes.
      Upstream Desktop and Docker do the same.
    - Linux is glibc only (no musl) in v0.1.
 
-3. **Sign.** darwin: `codesign --force --sign - --options runtime --entitlements .github/release/entitlements/cli.plist` (ad-hoc) on both `cavcode` and
+3. **Sign.** darwin: `codesign --force --sign - --options runtime --entitlements cavcode/build/entitlements.plist` (ad-hoc) on both `cavcode` and
    `cavs-mesh`. Developer ID and notarization are open question 4. Windows is
    unsigned in v0.1.
 4. **Checks on the host binary.** `--version` must equal
@@ -802,12 +807,19 @@ The release reads only `mesh.json` and refuses mismatched hashes.
    ratchets, a smoke run against the fake Mesh, and `NativeArch.verify`
    (upstream already runs it).
 5. **Package.** `cavcode-<v>-<os>-<arch>.tar.gz` (`.zip` on Windows), each
-   with `cavcode`, `cavs-mesh`, `LICENSE`, `NOTICE`. Plus `SHA256SUMS`.
+   with `cavcode`, `cavs-mesh`, `LICENSE` (ours), `LICENSE.opencode` (MIT) and
+   `NOTICE` (with the third-party notices from `cavcode/script/notices.ts`).
+   Plus `SHA256SUMS`, `install.sh` and `install.ps1`.
 6. **Platform smoke** before promoting (section 10.3).
 7. **Publish.** `cavchatctl cavcode publish <v> dist/cavcode/assets`, then
    `cavchatctl cavcode promote <v>`. Tag `cavcode-v<v>`.
 
-### 9.3 Updater (`cavcode/src/updater/`, provided at H5)
+### 9.3 Updater (`cavcode/src/updater.ts`, provided at H5)
+
+As built, `upgrade` does not download in-process: it stops the Mesh, fetches
+the promoted `install.sh` / `install.ps1` from the API and runs it with
+`--version <v> --no-modify-path`, so there is one install path to test. The
+design below is kept for reference.
 
 Implements upstream's `Updater.Interface` (`cli/src/services/updater.ts:111-125`):
 
@@ -843,8 +855,10 @@ Implements upstream's `Updater.Interface` (`cli/src/services/updater.ts:111-125`
   - prints "Run: cavcode".
 - **`install.ps1`**: the same for Windows x64. It installs into
   `%USERPROFILE%\.cavcode\bin` and updates the user PATH through the registry.
-- The website repo serves copies. The release script fails if the website
-  copy differs from `cavcode/install/`, so the two never drift.
+- As built, both scripts are release assets: the API serves the promoted
+  release's copies at `/v1/products/cavcode/install.sh|install.ps1`, and the
+  website rewrites `/code/install` and `/code/install.ps1` to them, so the two
+  never drift.
 
 ---
 

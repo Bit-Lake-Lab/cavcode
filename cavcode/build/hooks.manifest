@@ -1,0 +1,17 @@
+# Upstream files the fork changes, with the number of lines mentioning "cavcode" in each (the hooks, FORK.md §1.3).
+# cavcode/script/check-hooks.ts fails when another upstream file differs from the upstream tag, or a count changes.
+# "-" means the file is ours as a whole or generated, so its content is not counted.
+.gitignore	4
+package.json	2
+README.md	-
+NOTICE	-
+bun.lock	-
+packages/util/src/global.ts	1
+packages/core/src/plugin/internal.ts	3
+packages/tui/src/plugin/builtins.ts	2
+packages/tui/src/logo.ts	1
+packages/cli/src/index.ts	3
+packages/cli/src/server-process.ts	2
+packages/cli/script/build.ts	5
+packages/cli/src/services/retained-image.ts	1
+packages/server/src/cors.ts	1

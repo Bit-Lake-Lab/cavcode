@@ -42,3 +42,5 @@ legal-drafts-private/
 # cavcode: agent tooling state is never committed
 .claude/
 .cavcode-test/
+cavcode/.cache/
+dist/cavcode/
