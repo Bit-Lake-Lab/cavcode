@@ -101,8 +101,9 @@ CavCode and the CavChat desktop app share their models on a computer:
 - A download started in CavChat shows in CavCode's footer, and `cavcode models`
   shows it as `downloading`; `cavcode models pull` of the same model joins it.
 - The first run of 0.2.0 moves the models of CavCode 0.1.0 into the shared
-  folder (Paths, below). Nothing is deleted; if the move is not possible, the
-  old folder stays where it was and CavCode starts with an empty shared one.
+  folder (Paths, below), unless it already holds models. Nothing is deleted;
+  if the move is not possible, the old folder stays where it was and CavCode
+  starts with no models.
 
 ## Remote access and key fingerprints
 
