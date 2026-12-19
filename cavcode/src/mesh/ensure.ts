@@ -86,23 +86,45 @@ export function ensure(): Promise<Endpoint> {
   return starting
 }
 
+/** True when the runtime folder holds a store already. A config.json alone (written by a setup script) is not one. */
+function hasStore(folder: string) {
+  return fs.existsSync(path.join(folder, "models")) || fs.existsSync(path.join(folder, "installed.json"))
+}
+
 /**
- * CavCode 0.1.0 kept its models in its own folder. On the first run with no shared folder yet, that folder becomes the
- * shared one with one rename (MODELS.md §5). Nothing is deleted: when the rename fails (another volume, permissions)
- * CavCode starts with an empty shared folder and the old one stays where it is. Only for the default location: a
- * folder chosen with a variable is used as it is.
+ * CavCode 0.1.0 kept its models in its own folder. On a run where the shared folder holds no store yet, the old
+ * folder's contents move into it (MODELS.md §5): one rename each, on the same volume, keeping what the shared folder
+ * already has (its config.json). Nothing is deleted: when a move fails (another volume, permissions) the entries already
+ * moved go back and CavCode starts with an empty store, the old folder staying where it is. Only for the default
+ * location: a folder chosen with a variable is used as it is.
  */
 export async function migrate() {
   if (!Paths.runtimeIsDefault) return
   const target = Paths.runtime
   const legacy = Paths.legacyMesh
-  if (fs.existsSync(target) || !fs.existsSync(legacy)) return
+  if (!fs.existsSync(legacy) || hasStore(target)) return
   // CavCode 0.1.0's runtime may still run on the old folder; only CavCode used it. Stop it so no file moves under it.
   const old = readStateFile(path.join(legacy, "serve.json"))
   if (old && (await healthy(old))) await stop(old)
+  const moved: string[] = []
   try {
-    fs.mkdirSync(path.dirname(target), { recursive: true })
-    fs.renameSync(legacy, target)
+    fs.mkdirSync(target, { recursive: true })
+    for (const name of fs.readdirSync(legacy)) {
+      if (fs.existsSync(path.join(target, name))) continue
+      fs.renameSync(path.join(legacy, name), path.join(target, name))
+      moved.push(name)
+    }
+  } catch {
+    for (const name of moved.reverse()) {
+      try {
+        fs.renameSync(path.join(target, name), path.join(legacy, name))
+      } catch {}
+    }
+    return
+  }
+  // The old folder is empty now unless the shared one already had an entry of the same name.
+  try {
+    if (!fs.readdirSync(legacy).length) fs.rmdirSync(legacy)
   } catch {}
 }
 

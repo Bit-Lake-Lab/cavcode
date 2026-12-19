@@ -480,11 +480,15 @@ but with a dynamic endpoint:
   holds the store, `serve.json`, `serve.lock`, the optional `config.json`
   `{"source"}` and `serve.log` (appended by whichever app started serve). Only
   serve opens the store. `cavcode/src/paths.ts`: `Paths.runtime*`.
-- **Migration** (MODELS.md §5, `Mesh.migrate`): on the first start with no
-  shared folder, when `<data>/mesh` (CavCode 0.1.0's) exists and no variable
-  moves the folder, a 0.1.0 runtime still running on it is stopped and the
-  folder is renamed to the shared one. If the rename fails, CavCode starts with
-  an empty shared folder. Nothing is deleted.
+- **Migration** (MODELS.md §5, `Mesh.migrate`): on a start where the shared
+  folder holds no store yet (no `models/` and no `installed.json`; a
+  `config.json` written by a setup script does not count), `<data>/mesh`
+  (CavCode 0.1.0's) exists and no variable moves the folder: a 0.1.0 runtime
+  still running on it is stopped, and each entry of the old folder is renamed
+  into the shared one, skipping names the shared folder already has (its
+  `config.json`). If a rename fails, the entries already moved go back and
+  CavCode starts with an empty store. Nothing is deleted; the old folder is
+  removed only when it is left empty.
 - **Mesh lifecycle (`mesh/ensure.ts`), shared by the service, the CLI and
   tests:**
   1. Read `<runtime>/serve.json` (`{pid,url,token,version,api}`; no `api`

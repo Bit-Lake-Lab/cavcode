@@ -44,19 +44,40 @@ test("nothing runs until a command needs the runtime", async () => {
   expect(await Mesh.current()).toBeUndefined()
 })
 
-test("the first start moves CavCode 0.1.0's folder into the shared one, deleting nothing", async () => {
+test("the first start moves CavCode 0.1.0's models into the shared folder, keeping its config.json", async () => {
+  // A setup script wrote config.json first, as on a computer where the hub was set up before CavCode 0.2.0 ran.
+  fs.mkdirSync(Paths.runtime, { recursive: true })
+  fs.writeFileSync(Paths.runtimeConfig, JSON.stringify({ source: MeshConfig.hub }))
   fs.mkdirSync(path.join(Paths.legacyMesh, "models"), { recursive: true })
   fs.writeFileSync(path.join(Paths.legacyMesh, "models", "kept.bin"), "model bytes")
   fs.writeFileSync(path.join(Paths.legacyMesh, "installed.json"), "{}")
+  fs.writeFileSync(path.join(Paths.legacyMesh, "config.json"), JSON.stringify({ source: "http://old.invalid" }))
   await Mesh.ensure()
-  expect(fs.existsSync(Paths.legacyMesh)).toBe(false)
   expect(fs.readFileSync(path.join(Paths.runtime, "models", "kept.bin"), "utf8")).toBe("model bytes")
   expect(fs.existsSync(path.join(Paths.runtime, "installed.json"))).toBe(true)
+  expect(JSON.parse(fs.readFileSync(Paths.runtimeConfig, "utf8")).source).toBe(MeshConfig.hub)
+  // Nothing deleted: the entry the shared folder already had stays in the old folder.
+  expect(fs.readdirSync(Paths.legacyMesh)).toEqual(["config.json"])
   expect(fs.existsSync(Paths.runtimeLog)).toBe(true)
-  // An old folder that appears later is left alone: the shared one exists.
-  fs.mkdirSync(Paths.legacyMesh, { recursive: true })
+  fs.rmSync(Paths.runtimeConfig)
+  // Once the shared folder holds a store, an old folder is left alone.
+  fs.mkdirSync(path.join(Paths.legacyMesh, "models"), { recursive: true })
   await Mesh.migrate()
-  expect(fs.existsSync(Paths.legacyMesh)).toBe(true)
+  expect(fs.existsSync(path.join(Paths.legacyMesh, "models"))).toBe(true)
+  fs.rmSync(Paths.legacyMesh, { recursive: true })
+})
+
+test("with no shared folder at all, the old folder's contents make it", async () => {
+  await Mesh.stop()
+  const aside = `${Paths.runtime}.aside`
+  fs.renameSync(Paths.runtime, aside)
+  fs.mkdirSync(path.join(Paths.legacyMesh, "models"), { recursive: true })
+  fs.writeFileSync(path.join(Paths.legacyMesh, "models", "kept.bin"), "model bytes")
+  await Mesh.migrate()
+  expect(fs.readFileSync(path.join(Paths.runtime, "models", "kept.bin"), "utf8")).toBe("model bytes")
+  expect(fs.existsSync(Paths.legacyMesh)).toBe(false)
+  fs.rmSync(Paths.runtime, { recursive: true })
+  fs.renameSync(aside, Paths.runtime)
 })
 
 test("it starts with the flags of the contract, the same CavChat uses", () => {
