@@ -115,6 +115,9 @@ try {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), "cavcode-e2e-repo-"))
   Bun.spawnSync(["git", "init", "-q", repo])
   fs.writeFileSync(path.join(repo, "README.md"), "# Demo\n")
+  // Shell commands ask first in this project (opencode's permission config), so the remote client gets a permission
+  // request to approve; `run --auto` below approves its own.
+  fs.writeFileSync(path.join(repo, "opencode.json"), JSON.stringify({ permission: { bash: "ask", shell: "ask" } }))
   const task = await cavcode(
     [
       "run",
