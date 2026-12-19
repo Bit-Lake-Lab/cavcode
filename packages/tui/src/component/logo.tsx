@@ -4,6 +4,7 @@ import { useTerminalDimensions } from "../util/terminal-dimensions"
 import { useTheme } from "../context/theme"
 import { tint } from "../theme/color"
 import { go, logo } from "../logo"
+import { CavcodeLogo } from "@cavcode/cavcode/hooks/logo" // cavcode:
 
 export function Logo() {
   const theme = useTheme()
@@ -51,6 +52,8 @@ export function Logo() {
 
   return (
     <box>
+      <CavcodeLogo.Mark {...dimensions()} background={theme.background.base} />
+      {/* cavcode: the CavChat mark */}
       {dimensions().height < 12 ? null : dimensions().width < 22 ? (
         <For each={go.right.slice(1)}>
           {(line) => <box flexDirection="row">{renderLine(line, theme.text.base, true)}</box>}
