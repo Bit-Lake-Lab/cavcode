@@ -31,7 +31,7 @@ differ (runtime folder, catalog file, API level, events).
      the script resolved every conflict with no human input.
 2. **Our code** lives in one top-level folder, `cavcode/`, which is the
    workspace package `@cavcode/cavcode`.
-   - Upstream files are touched only at **12 hook points**, about 25 lines.
+   - Upstream files are touched only at **14 hook points**, about 30 lines.
      Each one carries a `// cavcode:` marker.
    - Everything else uses opencode's own extension points: plugins,
      transforms, policies, RPC, TUI plugins, service config, env, and build
@@ -151,8 +151,10 @@ Rules:
 | H10 | `package.json`                                   | `"cavcode"` added to `workspaces.packages`. Possibly also dropping the orphaned `vite@8.2.4` patch entry (see 1.4).                                                                         | 1–2   | 122 / 27 (version bumps; auto) |
 | H11 | `.gitignore`                                     | Append `.claude/`.                                                                                                                                                                          | 1     | 3 / 3                          |
 | H12 | `README.md`                                      | Replaced by ours (credits opencode). The sync rule is "ours wins".                                                                                                                          | —     | 7 / 1                          |
+| H13 | `packages/core/src/permission.ts`                | Import. In `evaluateInput`: an `ask` that `CavcodePermission.needsPerson` names (a path outside the project) returns `required: true` (§3.5).                                               | 2     | —                              |
+| H14 | `packages/tui/src/editor.ts`                     | Import. `connection: CavcodeEditor.connection(discoverEditorConnection)`: never Claude Code's `~/.claude/ide` lock files (§3.5).                                                            | 2     | —                              |
 
-Totals: 12 files and about 25 lines of code. Only H2 sits in a file that
+Totals: 14 files and about 30 lines of code. Only H2 sits in a file that
 changes often (about one commit a day). Its hook is in `list()`, which changed
 4 times in 2 months. A changed `list()` still re-applies cleanly with
 `git apply -3` unless the `return { pre, post }` shape itself changes.
@@ -382,6 +384,8 @@ NOTICE                           credit + third-party notices (root, new file; n
 | Default model                                                         | The `model` field of our config document is set to `cavs/<id>` from the user's choice.                                                                                                                                                                                                                                                                                                                                                                                    |
 | Bundle-time swaps                                                     | Our Bun plugins run **first** in the plugin list (H7). Verified with Bun 1.4.4: with two `onLoad` handlers on the same file, the first registered wins. That lets us replace `core/src/models-dev/bundled.ts` (empty catalog) and `tui/src/parsers-config.ts` (embedded grammars), and apply string rewrites.                                                                                                                                                             |
 
+The kill switches also include `OPENCODE_DISABLE_CLAUDE_CODE=1`: CavCode never reads Claude Code's files (§3.5).
+
 ### 2.3 Bundle-time rewrites (brand and URLs)
 
 There are about 80 user-visible `OpenCode` literals in the TUI and CLI
@@ -572,6 +576,54 @@ but with a dynamic endpoint:
    `opencode.ai/inference` strings in `ai/src/providers/opencode.ts`. So this
    is a reviewed baseline that fails on any _new_ host, not a proof of
    absence. The runtime tests (2 and 3) are the proof.
+
+### 3.5 Claude Code's files and paths outside the project
+
+Found in a live check of 0.2.0: a small model, run with `cavcode run --auto`,
+overwrote the user's `~/.claude/CLAUDE.md`. Two upstream defaults combined.
+opencode reads Claude Code's files for compatibility, so that file was in the
+model's instructions. And upstream's agents allow every action
+(`schema/src/agent.ts`: `* * allow`), so a write outside the project neither
+asked nor was refused. Two fixes:
+
+- **Claude Code's files are never read.** `hooks/env.ts` sets
+  `OPENCODE_DISABLE_CLAUDE_CODE=1` when locked. Upstream then passes
+  `claude: false` to both config and instruction discovery
+  (`cli/src/server-process.ts`). That drops `~/.claude/CLAUDE.md`, the
+  `CLAUDE.md` that stands in for a missing `AGENTS.md` in a project, and
+  skills, agents and commands under `~/.claude` and project `.claude` folders.
+  - The project `CLAUDE.md` fallback goes too. Upstream gates it with the same
+    flag as the global file, and keeping it alone would need another hook.
+    Projects use `AGENTS.md`.
+  - The interface's editor connection read Claude Code's IDE lock files (with
+    their auth tokens) in `~/.claude/ide`. H14 turns it off.
+    `OPENCODE_EDITOR_SSE_PORT` still connects an editor.
+- **A path outside the project waits for a person.**
+  - The policy document's settings (`lock/policy.ts`, `permissions`) add
+    `external_directory * ask`. Settings sit below global and project config,
+    so a user's own rule for a folder wins. They come after every built-in
+    agent's rules, so explore's `external_directory allow` is overridden too.
+  - H13 marks such an ask `required: true` (`hooks/permission.ts`).
+    - `cavcode run --auto` refuses a required request ("auto-rejecting"),
+      like `cavcode run` without `--auto`.
+    - The interface shows it even in auto-accept mode.
+    - "Approve all" skips it.
+    - An unattended run (automations) denies it unless its own rules allow it.
+  - A folder allowed in `permissions` (`external_directory`, `<dir>/*`,
+    `allow`) or approved before with "always" never asks.
+- **Proof.**
+  - `test/safety.test.ts`, in process: a write outside the project is
+    required and refused, the write inside goes through, and a folder allowed
+    in config is written without asking.
+  - `script/check-safety.ts`, run by `check-build` on the compiled binary,
+    runs `cavcode run --auto` in a temporary home holding
+    `~/.claude/CLAUDE.md` and a `~/.claude` skill, against the fake runtime.
+    The model writes outside, then inside. The check asserts:
+    - the outside file is absent and the inside one present;
+    - the run says it refused;
+    - the project `AGENTS.md` reached the model;
+    - neither Claude Code file did.
+  - The unfixed 0.2.0 build fails it on all three counts.
 
 ---
 
@@ -1003,6 +1055,32 @@ These depend on pieces outside this repo:
 | Linux x64   | Docker amd64 (QEMU)      | install.sh, `--version`, `models list`, egress DNS-sinkhole test, `run` with a tiny model                                                                                 |
 | Linux arm64 | Docker arm64 (native)    | the same as Linux x64                                                                                                                                                     |
 | Windows x64 | the Windows laptop (SSH) | install.ps1, PATH, `--version`, pull, `run`, background service start and stop, upgrade with running binaries, uninstall                                                  |
+
+### 10.4 Live checks never use the real home
+
+A live check of CavCode (a real model, a real binary) runs only through
+`cavcode/script/live.sh <binary> <arguments…>`:
+
+- It runs in a throwaway home (or `CAVCODE_LIVE_HOME`, never the real one)
+  and a scratch git project.
+- Models go to a models folder of its own (`<home>/runtime`, or a scratch
+  `CAVCHAT_RUNTIME_DIR`), never the one CavChat shares. It copies that
+  folder's `config.json`, so downloads come from the same hub.
+- It refuses `uninstall`.
+
+Two live checks reached the real home before this rule:
+
+- The install test put stub binaries in `~/.cavcode/bin` and a PATH line in
+  `~/.zshrc`. `test/lib/home.ts` now moves HOME, USERPROFILE and ZDOTDIR for
+  every test.
+- A model overwrote `~/.claude/CLAUDE.md` (§3.5).
+
+Also:
+
+- Bun's `os.homedir()` ignores a HOME set at run time. Tests guard with
+  `process.env.HOME`.
+- `cavcode uninstall` removes the folder of the binary it runs from, whatever
+  HOME says. Run it only on a copy outside `~/.cavcode`.
 
 ---
 

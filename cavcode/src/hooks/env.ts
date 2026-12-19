@@ -8,6 +8,8 @@ import { locked } from "../lock/switch"
 if (locked) {
   process.env.OPENCODE_DISABLE_MODELS_FETCH = "1"
   process.env.OPENCODE_DISABLE_FREE_MODELS = "1"
+  // Claude Code's files are never read: no ~/.claude/CLAUDE.md, no CLAUDE.md in place of AGENTS.md, no .claude skills.
+  process.env.OPENCODE_DISABLE_CLAUDE_CODE = "1"
   delete process.env.OPENCODE_MODELS_URL
   delete process.env.OPENCODE_MODELS_PATH
   // A leading "-" turns a flag off, and a later entry wins, so ours go last.

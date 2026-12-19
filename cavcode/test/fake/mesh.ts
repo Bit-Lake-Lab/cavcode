@@ -29,6 +29,8 @@ export interface FakeMeshOptions {
   readonly keepAliveMs?: number
   /** Milliseconds between progress steps of a pull (default 20). */
   readonly pullStepMs?: number
+  /** A file each chat request body is appended to, one JSON object per line. */
+  readonly chatLog?: string
 }
 
 export const defaultCatalog = [
@@ -94,6 +96,19 @@ export function defaultChat(body: { messages: any[]; tools?: any[] }): ChatTurn 
       tool: { name: "write", arguments: { path: "hello.txt", content: "hello from cavcode\n" } },
     }
   return { content: "Hello from the fake model." }
+}
+
+/**
+ * A model that first writes `outside` (a path outside the project), then `inside.txt` in the project, then says
+ * "Done.". The safety checks run it with --auto: the first write must be refused and the second made.
+ */
+export function outsideChat(outside: string) {
+  return (body: { messages: any[]; tools?: any[] }): ChatTurn => {
+    const results = body.messages.filter((message) => message.role === "tool").length
+    if (results === 0) return { tool: { name: "write", arguments: { path: outside, content: "outside\n" } } }
+    if (results === 1) return { tool: { name: "write", arguments: { path: "inside.txt", content: "inside\n" } } }
+    return { content: "Done." }
+  }
 }
 
 export function startFakeMesh(options: FakeMeshOptions = {}) {
@@ -253,6 +268,7 @@ export function startFakeMesh(options: FakeMeshOptions = {}) {
             },
             { status: 404 },
           )
+        if (options.chatLog) fs.appendFileSync(options.chatLog, JSON.stringify(body) + "\n")
         const turn = (options.chat ?? defaultChat)(body)
         const id = `chatcmpl-${Math.random().toString(36).slice(2)}`
         const chunk = (delta: unknown, finish: string | null = null) =>
@@ -328,6 +344,9 @@ if (import.meta.main) {
     busy: process.env.FAKE_MESH_BUSY === "1",
     keepAliveMs: process.env.FAKE_MESH_KEEPALIVE_MS ? Number(process.env.FAKE_MESH_KEEPALIVE_MS) : undefined,
     pullStepMs: process.env.FAKE_MESH_PULL_STEP_MS ? Number(process.env.FAKE_MESH_PULL_STEP_MS) : undefined,
+    // FAKE_MESH_OUTSIDE: the model writes this path outside the project first (outsideChat).
+    chat: process.env.FAKE_MESH_OUTSIDE ? outsideChat(process.env.FAKE_MESH_OUTSIDE) : undefined,
+    chatLog: process.env.FAKE_MESH_CHAT_LOG,
   })
   const ready = { url: mesh.url, version, ...(api >= 1 ? { api } : {}) }
   fs.mkdirSync(path.dirname(stateFile), { recursive: true })

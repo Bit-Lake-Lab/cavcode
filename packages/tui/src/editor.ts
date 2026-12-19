@@ -6,6 +6,7 @@ import path from "node:path"
 import { spawn } from "node:child_process"
 import type { Stream } from "node:stream"
 import { resolveZedDbPath, resolveZedSelection } from "./editor-zed"
+import { CavcodeEditor } from "@cavcode/cavcode/hooks/editor" // cavcode:
 
 export { normalizePromptContent } from "./prompt/content"
 
@@ -81,6 +82,6 @@ export function discoverEditorConnection(directory: string) {
 }
 
 export const editorIntegration = {
-  connection: discoverEditorConnection,
+  connection: CavcodeEditor.connection(discoverEditorConnection), // cavcode: never ~/.claude/ide
   selection: (directory: string) => resolveZedSelection(resolveZedDbPath() ?? "", directory),
 }
