@@ -179,14 +179,14 @@ length.
 All of these use the body shape `{"_tag":"…","message":"…"}`, the same shape
 as API errors.
 
-| Status | `_tag`                    | When                                                                           |
-| ------ | ------------------------- | ------------------------------------------------------------------------------ |
-| 400    | `InvalidRequestError`     | The tunnel message is malformed: missing `id`, bad `path`, `query` is not flat |
-| 403    | `ForbiddenError`          | The route is not in the allowlist, or a field is not allowed (section 5)       |
-| 413    | `PayloadTooLargeError`    | Over 16 MiB, or prompt files over 10 MiB in total                              |
-| 429    | `TooManyRequestsError`    | Over the in-flight or stream limits                                            |
-| 502    | `HostError`               | The host could not reach its own service, also while it starts or stops        |
-| 504    | `TimeoutError`            | No answer within 60 s                                                          |
+| Status | `_tag`                 | When                                                                           |
+| ------ | ---------------------- | ------------------------------------------------------------------------------ |
+| 400    | `InvalidRequestError`  | The tunnel message is malformed: missing `id`, bad `path`, `query` is not flat |
+| 403    | `ForbiddenError`       | The route is not in the allowlist, or a field is not allowed (section 5)       |
+| 413    | `PayloadTooLargeError` | Over 16 MiB, or prompt files over 10 MiB in total                              |
+| 429    | `TooManyRequestsError` | Over the in-flight or stream limits                                            |
+| 502    | `HostError`            | The host could not reach its own service, also while it starts or stops        |
+| 504    | `TimeoutError`         | No answer within 60 s                                                          |
 
 ---
 
