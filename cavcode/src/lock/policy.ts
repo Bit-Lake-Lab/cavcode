@@ -3,6 +3,7 @@
 // back another provider, an integration, web search, pairing or an external plugin.
 import { Config as ConfigSchema } from "@opencode/schema/config"
 import { ConfigPolicy } from "@opencode/schema/config/policy"
+import type { Permission } from "@opencode/schema/permission"
 import { IntegrationID } from "@opencode/schema/integration-id"
 import { ConfigIntegration } from "@opencode/core/config/integration"
 
@@ -23,6 +24,14 @@ export const policies: readonly ConfigPolicy.Info[] = [
   { action: "plugin.use", resource: "*", effect: "deny" },
 ]
 
+/**
+ * Settings, not policies: they sit below global and project config, so a user's own rule wins. Upstream's agents allow
+ * everything; a path outside the project asks instead, and the permission hook makes that ask wait for a person
+ * (FORK.md §3.5). A user allows a directory with `{"action": "external_directory", "resource": "<dir>/*", "effect":
+ * "allow"}` in `permissions`.
+ */
+export const permissions: Permission.Ruleset = [{ action: "external_directory", resource: "*", effect: "ask" }]
+
 export function document(model?: string) {
   return new ConfigIntegration.Document({
     type: "document",
@@ -31,6 +40,7 @@ export function document(model?: string) {
     organization: "CavCode",
     info: new ConfigSchema.Info({
       policies,
+      permissions,
       ...(model ? { model: { providerID, model: model } as never } : {}),
     }),
   })

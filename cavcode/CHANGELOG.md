@@ -24,6 +24,16 @@ computer.
 - `cavcode uninstall --purge` keeps the models, since CavChat shares them.
   Remove them first with `cavcode models rm` if you want them gone.
 
+Safety fixes, also for anyone on 0.1.0:
+
+- CavCode no longer reads Claude Code's files: `~/.claude/CLAUDE.md`, the
+  `CLAUDE.md` of a project and the skills in `.claude` folders are ignored.
+  Instructions come from `AGENTS.md`.
+- A path outside the project now always asks before it is read, written or
+  used by a command, also in an auto-accept session. `cavcode run --auto`
+  refuses it instead of approving it. Allow a folder in the `permissions` of
+  `opencode.json` to use it without asking.
+
 Built on [opencode](https://opencode.ai) 2.6.4, as 0.1.0.
 
 ## 0.1.0

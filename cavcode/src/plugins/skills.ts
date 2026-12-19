@@ -21,7 +21,9 @@ What is different from opencode:
 - Remote access lets the CavChat apps of the same account follow and drive sessions on this computer:
   \`cavcode remote on|off|status\`, or /remote. It is off until turned on.
 - Updates: \`cavcode upgrade\`.
-- Project configuration is read like opencode's: opencode.json, .opencode/ and AGENTS.md.
+- Project configuration is read like opencode's: opencode.json, .opencode/ and AGENTS.md. Claude Code's files
+  (CLAUDE.md, .claude/) are not read.
+- A path outside the project always needs the user's approval, even in auto mode.
 - Other model providers, web search and external plugins are not available. MCP servers are.
 
 Documentation: ${Brand.docs}

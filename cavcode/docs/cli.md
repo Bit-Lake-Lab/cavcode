@@ -145,6 +145,26 @@ in opencode. Provider, model-catalog and plugin entries have no effect:
 CavCode uses only the models downloaded through it and loads no external
 plugins.
 
+Instructions come from `AGENTS.md` (in the project and its parent folders, and
+`~/.config/cavcode/AGENTS.md`). CavCode does not read Claude Code's files:
+no `CLAUDE.md`, no `~/.claude` and no `.claude` folders.
+
+### Paths outside the project
+
+Reading, writing or running a command on a path outside the project always
+asks first, also in an auto-accept session of the interface. `cavcode run
+--auto` refuses it, and so does `cavcode run` without `--auto`. To let CavCode
+use a folder outside the project without asking, allow it in the
+`permissions` of `opencode.json`:
+
+```json
+{
+  "permissions": [{ "action": "external_directory", "resource": "/path/to/folder/*", "effect": "allow" }]
+}
+```
+
+Answering "always" in the interface does the same for that folder.
+
 ## Environment variables
 
 | Variable                         | Effect                                                                                            |

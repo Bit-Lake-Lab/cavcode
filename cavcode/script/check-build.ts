@@ -1,11 +1,13 @@
 #!/usr/bin/env bun
 // Builds the binary for this machine with the release settings and checks it: --version, the brand.lock and hosts.lock
-// ratchets, and a smoke run against the fake runtime (models list). Used by sync-upstream.sh.
+// ratchets, a smoke run against the fake runtime (models list) and the safety check (check-safety.ts). Used by
+// sync-upstream.sh.
 //   bun cavcode/script/check-build.ts [--accept-locks]
 import { $ } from "bun"
 import fs from "fs"
 import os from "os"
 import path from "path"
+import { checkSafety } from "./check-safety"
 import { brand, hosts, observedBrand, ratchet, root } from "./locks"
 import { host } from "./targets"
 
@@ -53,5 +55,9 @@ const output = list.stdout.toString() + list.stderr.toString()
 Bun.spawnSync([binary, "uninstall", "--force"], { env, stdout: "ignore", stderr: "ignore" })
 fs.rmSync(home, { recursive: true, force: true })
 if (list.exitCode !== 0 || !output.includes("tiny-test")) throw new Error(`Smoke run failed:\n${output}`)
-console.log(`check-build: ${printed}; models list works against the fake runtime`)
+checkSafety(binary)
+console.log(
+  `check-build: ${printed}; models list works against the fake runtime; nothing outside the project was written ` +
+    "and Claude Code's files were not read",
+)
 if (locks.includes(false)) process.exit(1)

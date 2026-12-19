@@ -5,6 +5,7 @@ import { isRecord } from "@opencode/util/record"
 import path from "node:path"
 import { Context, Deferred, Effect, Layer, Option, Schema, Scope, Stream } from "effect"
 import { Permission } from "@opencode/schema/permission"
+import { CavcodePermission } from "@cavcode/cavcode/hooks/permission" // cavcode:
 import type { Tool } from "@opencode/schema/tool"
 import { Bus } from "./bus.js"
 import { Config } from "./config.js"
@@ -281,6 +282,8 @@ const layer = Layer.effect(
         }
       }
       const save = saveDenied ? undefined : input.save
+      if (unattended === undefined && CavcodePermission.needsPerson(input.action, event.effect)) // cavcode: a person answers
+        return { effect: "ask" as const, message: event.message, policy: effective, save, required: true }
       if (event.effect !== "ask" || unattended === undefined)
         return { effect: event.effect, message: event.message, policy: effective, save }
       // When an evaluate hook downgraded `allow` to `ask`, unattended rules must explicitly allow the request
