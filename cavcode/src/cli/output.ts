@@ -34,9 +34,11 @@ export function command<A>(body: (input: A) => Promise<void>) {
     })
 }
 
-export function table(rows: readonly (readonly string[])[]) {
+/** Prints aligned columns; `headings` prints a line before the row at that index (sections sharing the columns). */
+export function table(rows: readonly (readonly string[])[], headings: Readonly<Record<number, string>> = {}) {
   const widths = rows[0]?.map((_, column) => Math.max(...rows.map((row) => stripAnsi(row[column] ?? "").length))) ?? []
-  for (const row of rows)
+  for (const [index, row] of rows.entries()) {
+    if (headings[index] !== undefined) line(headings[index])
     line(
       row
         .map((cell, column) =>
@@ -45,6 +47,7 @@ export function table(rows: readonly (readonly string[])[]) {
         .join("  ")
         .trimEnd(),
     )
+  }
 }
 
 function stripAnsi(text: string) {

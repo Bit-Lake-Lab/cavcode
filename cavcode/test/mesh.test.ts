@@ -124,17 +124,73 @@ test("the catalog lists only CavCode's models; a pull, the cache file and remova
   expect((await MeshClient.sync()).models).toEqual([])
 })
 
-test("a model only CavChat offers is installed in the same store but not listed by CavCode", async () => {
+/** A download made by CavChat, straight on the runtime. */
+async function cavchatPull(model: string) {
   const endpoint = await Mesh.ensure()
   const response = await fetch(`${endpoint.url}/v1/models/pull`, {
     method: "POST",
     headers: { authorization: `Bearer ${endpoint.token}`, "content-type": "application/json" },
-    body: JSON.stringify({ model: "chat-only-test" }),
+    body: JSON.stringify({ model }),
   })
   await response.text()
-  expect((await MeshClient.installed()).map((model) => model.id)).toEqual(["chat-only-test"])
-  expect((await MeshClient.sync()).models).toEqual([])
-  await MeshClient.remove("chat-only-test")
+}
+
+/** What a CLI command prints. */
+async function printed(body: () => Promise<void>) {
+  const write = process.stdout.write.bind(process.stdout)
+  let out = ""
+  process.stdout.write = ((chunk: string | Uint8Array) => {
+    out += typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk)
+    return true
+  }) as typeof process.stdout.write
+  try {
+    await body()
+  } finally {
+    process.stdout.write = write
+  }
+  return out
+}
+
+test("a model only CavChat offers is in the same store: listed apart, and offered only when it calls tools", async () => {
+  await cavchatPull("chat-only-test")
+  await cavchatPull("chat-tools-test")
+  expect((await MeshClient.installed()).map((model) => model.id).sort()).toEqual(["chat-only-test", "chat-tools-test"])
+  const cache = await MeshClient.sync()
+  expect(cache.models).toEqual([
+    expect.objectContaining({ id: "chat-tools-test", name: "Chat Tools Test", chat: true }),
+  ])
+  expect(cache.others).toEqual([
+    { id: "chat-only-test", name: "Chat Only Test", kind: "chat", size: 2_000_000, context: 8192 },
+  ])
+
+  const models = await import("../src/cli/models")
+  const table = await printed(() => models.list({ json: false, all: false }))
+  expect(table).toContain("Also installed (from CavChat)")
+  expect(table).toMatch(/chat-tools-test\s+Chat Tools Test.*chat model — less reliable for coding/)
+  expect(table).toMatch(/chat-only-test\s+Chat Only Test.*can't use tools/)
+  expect(table).toContain("Download a model made for coding with: cavcode models pull tiny-test")
+  const json = JSON.parse(await printed(() => models.list({ json: true, all: false })))
+  expect(json.find((item: { id: string }) => item.id === "chat-tools-test")).toMatchObject({
+    installed: true,
+    from_cavchat: true,
+    usable: true,
+  })
+  expect(json.find((item: { id: string }) => item.id === "chat-only-test")).toMatchObject({ usable: false })
+
+  expect(await printed(() => models.use({ id: "chat-tools-test" }))).toContain("chat model — less reliable for coding")
+  await expect(models.use({ id: "chat-only-test" })).rejects.toThrow("can't use tools")
+  const { Settings } = await import("../src/settings")
+  expect(Settings.read().model).toBe("chat-tools-test")
+
+  // Removing either one removes it from CavChat too, and says so.
+  const entry = MeshClient.findInstalled(MeshClient.cached(), "chat-only-test")?.entry
+  expect(MeshClient.removalMessage(entry as never)).toContain("CavChat uses it too")
+  await expect(models.remove({ id: "chat-only-test", force: false })).rejects.toThrow("CavChat uses Chat Only Test too")
+  await printed(() => models.remove({ id: "chat-only-test", force: true }))
+  await printed(() => models.remove({ id: "chat-tools-test", force: true }))
+  expect(Settings.read().model).toBeUndefined()
+  expect(await MeshClient.installed()).toEqual([])
+  expect(MeshClient.cached()).toMatchObject({ models: [], others: [] })
 })
 
 test("an unknown model fails the pull with the runtime's message", async () => {

@@ -109,8 +109,17 @@ CavCode and the CavChat desktop app share their models on a computer:
 
 - A model downloaded in either app is installed for both, and a model removed
   in either is gone from both. Each app sees the change while it is open.
-- CavCode lists the models made for coding (they can call tools). CavChat lists
-  those and its own (voice, models without tools), which CavCode does not show.
+- CavCode offers the models made for coding. The models CavChat installed for
+  chat are listed after them, under `Also installed (from CavChat)`, in
+  `cavcode models` (and `--json`, with `"from_cavchat": true`) and in
+  `/download`:
+  - those that can call tools (Gemma 4, for one) can be chosen, with
+    `/models`, `/download` or `cavcode models use <id>`; they are marked
+    `chat model — less reliable for coding`, and `/models` names them
+    `<model> (chat model)`;
+  - the others (voice models, chat models without tools) say `can't use tools`
+    and cannot be chosen.
+- These lists follow what CavChat installs or removes while CavCode is open.
 - Removing a model in CavCode asks first and says that CavChat uses it too
   (`Remove <model>?` · `CavChat uses it too: it is removed there as well.`).
 - A download started in CavChat shows in CavCode's footer, and `cavcode models`

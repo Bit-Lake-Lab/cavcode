@@ -164,10 +164,20 @@ test("downloads and removals made by another client reach CavCode's list through
   expect(pulls).toContain("Tiny Test:downloading")
   expect(done).toEqual(["tiny-test"])
 
-  // CavChat downloads one of its own models: same store, not CavCode's business.
+  // CavChat downloads models of its own: same store, listed apart, and offered only when they call tools.
   await raw("POST", "/v1/models/pull", { model: "chat-only-test" })
-  await Bun.sleep(200)
+  await until(() => MeshClient.cached().others?.some((model) => model.id === "chat-only-test") ?? false, "the other")
   expect(pulls.some((item) => item.startsWith("Chat Only"))).toBe(false)
+  expect(MeshClient.cached().models.map((model) => model.id)).toEqual(["tiny-test"])
+  await raw("POST", "/v1/models/pull", { model: "chat-tools-test" })
+  await until(() => MeshClient.cached().models.some((model) => model.id === "chat-tools-test"), "the chat model")
+  expect(MeshClient.cached().models.map((model) => [model.id, model.chat ?? false])).toEqual([
+    ["tiny-test", false],
+    ["chat-tools-test", true],
+  ])
+  await raw("DELETE", "/v1/models/chat-tools-test")
+  await raw("DELETE", "/v1/models/chat-only-test")
+  await until(() => !MeshClient.cached().others?.length, "the removal of CavChat's models")
   expect(MeshClient.cached().models.map((model) => model.id)).toEqual(["tiny-test"])
 
   // CavChat removes the shared model.

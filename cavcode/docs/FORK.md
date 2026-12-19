@@ -470,6 +470,9 @@ but with a dynamic endpoint:
   `capabilities` → `tools`, image input and reasoning; `name`; cost 0. A model
   is CavCode's when its `products` (on the runtime's entry, else the catalog
   entry) has `code`; older catalogs without `products` are all CavCode's.
+  Since 0.2.1 CavChat's installed models that call tools (`capabilities.tools`,
+  kind `chat`; Gemma 4 for one) are offered after them, named
+  "<name> (chat model)".
   - The provider reads the cache file `<data>/models.json` and reloads when it
     changes (checked every 2 s; it is written by the CLI, the TUI and this
     plugin). It re-reads the runtime's list when the runtime's state file
@@ -773,9 +776,16 @@ commands are dropped and reported):
 
 - **Catalog.** The Mesh serves `GET /v1/catalog` (contract §2; since 0.2.0
   the unified `cavchat/catalog.json` of MODELS.md §2), cached when offline.
-  - Only the entries whose `products` has `code` are listed (catalogs without
-    `products` are all CavCode's). CavChat's other models live in the same
-    store and are never shown.
+  - Only the entries whose `products` has `code` are offered for download
+    (catalogs without `products` are all CavCode's).
+  - CavChat's models live in the same store. Since 0.2.1 the ones installed
+    are listed apart, as "Also installed (from CavChat)", in `cavcode models`
+    and the `/download` dialog, so both apps show the same models: those that
+    call tools can be chosen, with the note "chat model — less reliable for
+    coding"; the others are listed with "can't use tools" and cannot be
+    chosen. The cache file keeps them as `models[].chat` and `others`, and
+    the catalog entries only CavChat offers as `shared`; the runtime's
+    `installed` events keep both groups current.
   - Models whose `min_ram_gb` is above the machine's total RAM
     (`os.totalmem()`) are **not offered**.
   - The first-run tier is `recommended.code` (v4), or the single

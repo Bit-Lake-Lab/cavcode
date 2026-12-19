@@ -1,5 +1,6 @@
 // `cavcode models`: list, pull, rm, use (FORK.md §6). The models are shared with CavChat (cavchat-cloud
-// docs/MODELS.md): a download started there shows as downloading here, and `rm` removes a model from both.
+// docs/MODELS.md): a download started there shows as downloading here, `rm` removes a model from both, and the models
+// CavChat installed for chat are listed too ("Also installed (from CavChat)"): usable when they call tools.
 import { confirm, isCancel } from "@clack/prompts"
 import { MeshClient } from "../mesh/client"
 import type { CatalogModel, PullProgress, Status } from "../mesh/types"
@@ -25,7 +26,8 @@ export async function list(input: { readonly json: boolean; readonly all: boolea
   const catalog = await MeshClient.catalog()
   const sync = await MeshClient.sync()
   const pulls = (await MeshClient.status().catch(() => undefined))?.pulls ?? []
-  const installed = new Set(sync.models.map((model) => model.id))
+  const installed = new Set(sync.models.filter((model) => !model.chat).map((model) => model.id))
+  const also = MeshClient.fromCavchat(sync)
   const ram = MeshClient.ramGb()
   const entries = input.all
     ? catalog
@@ -34,35 +36,59 @@ export async function list(input: { readonly json: boolean; readonly all: boolea
   if (input.json) {
     line(
       JSON.stringify(
-        entries.map((entry) => ({
-          ...entry,
-          installed: installed.has(entry.id),
-          default: settings.model === entry.id,
-        })),
+        [
+          ...entries.map((entry) => ({
+            ...entry,
+            installed: installed.has(entry.id),
+            default: settings.model === entry.id,
+          })),
+          ...also.map((model) => ({
+            id: model.id,
+            name: model.name,
+            size_bytes: model.size,
+            context_length: model.context,
+            installed: true,
+            default: settings.model === model.id,
+            from_cavchat: true,
+            usable: model.usable,
+            note: model.usable ? MeshClient.chatNote : MeshClient.otherNote,
+          })),
+        ],
         null,
         2,
       ),
     )
     return
   }
-  if (!entries.length) {
-    line("No models are available for this computer yet.")
-    return
-  }
-  table([
-    ["", "ID", "NAME", "SIZE", "CONTEXT", "STATUS"].map(style.bold),
-    ...entries.map((entry) => [
-      settings.model === entry.id ? style.green("*") : " ",
-      entry.id,
-      entry.name ?? entry.id,
-      MeshClient.formatBytes(entry.size_bytes),
-      entry.context_length ? `${Math.round(entry.context_length / 1024)}k` : "",
-      describe(entry, installed, ram, pulls),
-    ]),
+  const context = (tokens: number | undefined) => (tokens ? `${Math.round(tokens / 1024)}k` : "")
+  const header = ["", "ID", "NAME", "SIZE", "CONTEXT", "STATUS"].map(style.bold)
+  const ours = entries.map((entry) => [
+    settings.model === entry.id ? style.green("*") : " ",
+    entry.id,
+    entry.name ?? entry.id,
+    MeshClient.formatBytes(entry.size_bytes),
+    context(entry.context_length),
+    describe(entry, installed, ram, pulls),
   ])
+  const theirs = also.map((model) => [
+    settings.model === model.id ? style.green("*") : " ",
+    model.id,
+    model.name,
+    MeshClient.formatBytes(model.size),
+    context(model.context),
+    model.usable ? style.yellow(MeshClient.chatNote) : style.dim(MeshClient.otherNote),
+  ])
+  if (!entries.length) line("No models are available for this computer yet.")
+  if (ours.length || theirs.length)
+    table(
+      [header, ...ours, ...theirs],
+      theirs.length
+        ? { [ours.length + 1]: `${ours.length ? "\n" : ""}${style.bold("Also installed (from CavChat)")}` }
+        : {},
+    )
   if (!installed.size) {
     const pick = MeshClient.recommended(catalog)
-    if (pick) line(`\nDownload one with: cavcode models pull ${pick.id}`)
+    if (pick) line(`\nDownload a model made for coding with: cavcode models pull ${pick.id}`)
   } else if (!settings.model) line("\nChoose the default with: cavcode models use <id>")
 }
 
@@ -101,11 +127,11 @@ export async function pull(input: { readonly id: string }) {
 
 export async function remove(input: { readonly id: string; readonly force: boolean }) {
   const before = await MeshClient.sync()
-  if (!before.models.some((model) => model.id === input.id))
-    throw new Error(`${input.id} is not installed. See the installed models with: cavcode models`)
-  const entry = before.catalog?.find((item) => item.id === input.id)
+  const found = MeshClient.findInstalled(before, input.id)
+  if (!found) throw new Error(`${input.id} is not installed. See the installed models with: cavcode models`)
+  const entry = found.entry
   if (!input.force) {
-    const name = entry?.name ?? input.id
+    const name = found.name
     if (!process.stdin.isTTY)
       throw new Error(
         MeshClient.sharedWithChat(entry)
@@ -124,10 +150,11 @@ export async function remove(input: { readonly id: string; readonly force: boole
 
 export async function use(input: { readonly id: string }) {
   const cached = MeshClient.cached()
-  const installed = cached.models.some((model) => model.id === input.id)
-    ? true
-    : (await MeshClient.sync()).models.some((model) => model.id === input.id)
-  if (!installed) throw new Error(`${input.id} is not installed. Download it with: cavcode models pull ${input.id}`)
+  const found =
+    MeshClient.findInstalled(cached, input.id) ?? MeshClient.findInstalled(await MeshClient.sync(), input.id)
+  if (!found) throw new Error(`${input.id} is not installed. Download it with: cavcode models pull ${input.id}`)
+  if (!found.usable)
+    throw new Error(`${found.name} is a CavChat model that ${MeshClient.otherNote}: CavCode cannot work with it.`)
   Settings.update((current) => ({ ...current, model: input.id }))
-  line(`Default model: ${input.id}`)
+  line(`Default model: ${input.id}${found.chat ? ` (${MeshClient.chatNote})` : ""}`)
 }

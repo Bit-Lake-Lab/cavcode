@@ -1,4 +1,5 @@
-// The `cavs` provider: the models installed in the local runtime, and nothing else (FORK.md §3.3).
+// The `cavs` provider: the models installed in the local runtime, and nothing else (FORK.md §3.3): CavCode's own and
+// CavChat's that call tools.
 import { define } from "@opencode/plugin/effect/plugin"
 import { Duration, Effect, Schedule } from "effect"
 import { Model } from "@opencode/core/model"
@@ -113,7 +114,8 @@ export const ProviderPlugin = define({
       for (const item of loaded.models) {
         providers.models.update(providerID, item.id, (model) => {
           model.modelID = Model.ID.make(item.id)
-          model.name = item.name
+          // CavChat's chat models that call tools are offered too, marked so (cavcode models says more).
+          model.name = item.chat ? `${item.name} (chat model)` : item.name
           model.family = item.family ? Model.Family.make(item.family) : undefined
           model.capabilities = {
             tools: item.tools,
