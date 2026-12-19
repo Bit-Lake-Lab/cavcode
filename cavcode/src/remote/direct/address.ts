@@ -73,11 +73,25 @@ export function isAllowedSource(address: string | undefined) {
   return ranges.loopback6(bytes) || ranges.uniqueLocal(bytes) || ranges.linkLocal6(bytes)
 }
 
-/** May an offer list this address of ours? IPv4 private or 100.64/10, or IPv6 ULA (§3.2). */
+/** May an offer list this address of ours? IPv4 private, 100.64/10 or 169.254/16, or IPv6 ULA (§3.2). */
 export function isCandidateAddress(address: string) {
   const bytes = parseAddress(address)
   if (!bytes) return false
-  return bytes.length === 4 ? ranges.private(bytes) || ranges.shared(bytes) : ranges.uniqueLocal(bytes)
+  return bytes.length === 4
+    ? ranges.private(bytes) || ranges.shared(bytes) || ranges.linkLocal4(bytes)
+    : ranges.uniqueLocal(bytes)
+}
+
+/** The same ranges plus loopback, which only development and tests may list (§3.2). */
+function isDevelopmentCandidate(address: string) {
+  const bytes = parseAddress(address)
+  if (!bytes) return false
+  return isCandidateAddress(address) || (bytes.length === 4 ? ranges.loopback4(bytes) : ranges.loopback6(bytes))
+}
+
+const isLinkLocal4 = (address: string) => {
+  const bytes = parseAddress(address)
+  return bytes?.length === 4 && ranges.linkLocal4(bytes)
 }
 
 /** The textual form an address takes in an offer and in the throttle: IPv6 without brackets or zone, mapped as IPv4. */
@@ -93,16 +107,24 @@ export interface AddressSources {
   readonly defaultRoute: () => Promise<string | undefined>
 }
 
-/** Asks the kernel which local address it would use towards the internet; connecting a UDP socket sends nothing. */
+/**
+ * Asks the kernel which local address it would use towards the internet; connecting a UDP socket sends nothing. Gives
+ * up after a second, so an offer is never late because of it (§3.2: the host answers every hello at once).
+ */
 export function defaultRouteAddress(): Promise<string | undefined> {
   return new Promise((resolve) => {
     let socket: dgram.Socket | undefined
+    let settled = false
     const done = (value: string | undefined) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timeout)
       try {
         socket?.close()
       } catch {}
       resolve(value)
     }
+    const timeout = setTimeout(() => done(undefined), 1_000)
     try {
       socket = dgram.createSocket("udp4")
       socket.on("error", () => done(undefined))
@@ -127,7 +149,7 @@ export const systemAddresses: AddressSources = {
 
 /**
  * The LAN candidates of an offer: this computer's private addresses with the listener's port, the interface of the
- * default route first, at most 8.
+ * default route first and IPv4 link-local addresses last (they work only on the same link), at most 8.
  */
 export async function lanCandidates(port: number, sources: AddressSources = systemAddresses): Promise<LanCandidate[]> {
   const route = await sources.defaultRoute().catch(() => undefined)
@@ -136,16 +158,20 @@ export async function lanCandidates(port: number, sources: AddressSources = syst
   )
   const first = entries.findIndex((addresses) => addresses.some((info) => info.address === route))
   if (first > 0) entries.unshift(...entries.splice(first, 1))
-  const hosts = new Set(entries.flat().map((info) => canonicalAddress(info.address)))
-  return [...hosts].slice(0, limits.candidates).map((host) => ({ host, port }))
+  const hosts = [...new Set(entries.flat().map((info) => canonicalAddress(info.address)))]
+  const ordered = [...hosts.filter((host) => !isLinkLocal4(host)), ...hosts.filter(isLinkLocal4)]
+  return ordered.slice(0, limits.candidates).map((host) => ({ host, port }))
 }
 
-/** Candidates from a fixed list of hosts (`CAVCODE_DIRECT_ADDRESSES`, for tests across devices). */
+/**
+ * Candidates from a fixed list of addresses (`CAVCODE_DIRECT_ADDRESSES`, for development and tests across devices,
+ * e.g. `10.0.2.2` for an Android emulator): IP addresses in the offer ranges or loopback, never host names.
+ */
 export function fixedCandidates(hosts: string, port: number): LanCandidate[] {
-  return hosts
+  const listed = hosts
     .split(",")
     .map((host) => host.trim())
-    .filter((host) => parseAddress(host))
-    .slice(0, limits.candidates)
-    .map((host) => ({ host: canonicalAddress(host), port }))
+    .filter(isDevelopmentCandidate)
+    .map(canonicalAddress)
+  return [...new Set(listed)].slice(0, limits.candidates).map((host) => ({ host, port }))
 }

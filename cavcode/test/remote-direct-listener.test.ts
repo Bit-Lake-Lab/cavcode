@@ -58,10 +58,10 @@ test("only loopback, private, link-local, CGNAT and ULA sources may connect", ()
   expect(isAllowedSource(undefined)).toBe(false)
 })
 
-test("offers list private IPv4, CGNAT and ULA addresses only, default route first, at most 8", async () => {
-  for (const address of ["192.168.0.62", "10.0.0.1", "100.100.1.1", "fd00::5"])
+test("offers list private, CGNAT, link-local IPv4 and ULA addresses only, default route first, at most 8", async () => {
+  for (const address of ["192.168.0.62", "10.0.0.1", "100.100.1.1", "169.254.1.1", "fd00::5"])
     expect(isCandidateAddress(address), address).toBe(true)
-  for (const address of ["127.0.0.1", "169.254.1.1", "fe80::1", "8.8.8.8", "2001:db8::2", "::1"])
+  for (const address of ["127.0.0.1", "fe80::1", "8.8.8.8", "2001:db8::2", "::1", "localhost"])
     expect(isCandidateAddress(address), address).toBe(false)
   const info = (address: string, internal = false): os.NetworkInterfaceInfo =>
     address.includes(":")
@@ -70,6 +70,7 @@ test("offers list private IPv4, CGNAT and ULA addresses only, default route firs
   const candidates = await lanCandidates(50731, {
     interfaces: () => ({
       lo0: [info("127.0.0.1", true)],
+      bridge0: [info("169.254.7.7")],
       utun3: [info("100.101.102.103"), info("fe80::1")],
       en0: [info("fe80::2"), info("fd8a::1"), info("192.168.0.62")],
       en5: Array.from({ length: 10 }, (_, i) => info(`10.0.0.${i + 1}`)),
@@ -82,11 +83,21 @@ test("offers list private IPv4, CGNAT and ULA addresses only, default route firs
     { host: "100.101.102.103", port: 50731 },
   ])
   expect(candidates).toHaveLength(8)
+  // Link-local IPv4 only works on the same link: it goes last, here past the limit.
+  expect(candidates.map((candidate) => candidate.host)).not.toContain("169.254.7.7")
+  const few = await lanCandidates(9, {
+    interfaces: () => ({ bridge0: [info("169.254.7.7")], en0: [info("192.168.0.62")] }),
+    defaultRoute: async () => undefined,
+  })
+  expect(few.map((candidate) => candidate.host)).toEqual(["192.168.0.62", "169.254.7.7"])
   expect(canonicalAddress("::ffff:10.0.0.1")).toBe("10.0.0.1")
   expect(canonicalAddress("[FD00::1%en0]")).toBe("fd00::1")
-  expect(fixedCandidates("127.0.0.1, nope, ::1", 9)).toEqual([
+  // The development override: loopback and the emulator's alias of it are fine, host names and public or link-local
+  // IPv6 addresses are not.
+  expect(fixedCandidates("127.0.0.1, nope, ::1, 10.0.2.2, 8.8.8.8, fe80::1, localhost, 10.0.2.2", 9)).toEqual([
     { host: "127.0.0.1", port: 9 },
     { host: "::1", port: 9 },
+    { host: "10.0.2.2", port: 9 },
   ])
   expect(environmentOptions({ CAVCODE_DIRECT_PORT: "8788" }).port).toBe(8788)
   expect(environmentOptions({ CAVCODE_DIRECT_PORT: "99999" }).port).toBeUndefined()

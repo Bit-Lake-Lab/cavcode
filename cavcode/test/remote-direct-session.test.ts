@@ -292,3 +292,77 @@ test("closing the session closes its connection and revokes its offers", async (
   expect(env.closed).toEqual([env.session])
   expect((verified.stream as typeof app.stream).destroyed).toBe(true)
 })
+
+test("a hello of this version without a list of paths still gets an answer", async () => {
+  const env = setup()
+  env.relay.send({ t: "path.hello", v: 1 })
+  await settle()
+  expect(env.relay.out).toEqual([{ t: "path.offer", v: 1, refused: "unavailable" }])
+})
+
+test("a switch to a connection the host never had is answered with path.lost, and both go back to the relay", async () => {
+  const env = setup()
+  const { app, verified } = await switched(env)
+  env.relay.send({ t: "path.switch", v: 1, path: "lan", conn: "bm90LWEtY29ubmVjdGlvbg" })
+  await settle()
+  expect(env.relay.out.at(-1)).toEqual({
+    t: "path.lost",
+    v: 1,
+    conn: "bm90LWEtY29ubmVjdGlvbg",
+    reason: "not connected",
+  })
+  expect(env.session.path).toBe("relay")
+  expect((verified.stream as typeof app.stream).destroyed).toBe(true)
+  env.relay.send(req(9))
+  await settle()
+  expect(env.relay.out.at(-1)).toMatchObject({ t: "res", id: 9 })
+})
+
+test("a late switch to a connection the host already dropped is not answered again", async () => {
+  const env = setup()
+  const { app, verified } = await switched(env)
+  app.stream.destroy()
+  await settle()
+  const lost = env.relay.out.filter((message) => message.t === "path.lost")
+  expect(lost).toEqual([{ t: "path.lost", v: 1, conn: verified.conn, reason: "closed" }])
+  // The client's switch crossed the host's path.lost on the relay.
+  env.relay.send({ t: "path.switch", v: 1, path: "lan", conn: verified.conn })
+  env.relay.send(req(10))
+  await settle()
+  expect(env.relay.out.filter((message) => message.t === "path.lost")).toHaveLength(1)
+  expect(env.relay.out.at(-1)).toMatchObject({ t: "res", id: 10 })
+})
+
+test("a planned switch back the client does not follow within 10 s is a loss", async () => {
+  const env = setup()
+  const { app, verified } = await switched(env)
+  env.relay.send({ t: "path.switch", v: 1, path: "lan", conn: verified.conn })
+  await settle()
+  env.session.directDisabled()
+  await settle()
+  expect(app.received.at(-1)).toEqual({ t: "path.switch", v: 1, path: "relay" })
+  app.send({ t: "path.ping", v: 1 })
+  await settle()
+  env.clock.advance(timing.switchBack - 1)
+  await settle()
+  expect(env.relay.out.some((message) => message.t === "path.lost")).toBe(false)
+  env.clock.advance(1)
+  await settle()
+  expect(env.relay.out.at(-1)).toEqual({ t: "path.lost", v: 1, conn: verified.conn, reason: "timeout" })
+  expect((verified.stream as typeof app.stream).destroyed).toBe(true)
+})
+
+test("a planned switch back the client follows in time is not a loss", async () => {
+  const env = setup()
+  const { app, verified } = await switched(env)
+  env.relay.send({ t: "path.switch", v: 1, path: "lan", conn: verified.conn })
+  await settle()
+  env.session.directDisabled()
+  await settle()
+  app.send({ t: "path.switch", v: 1, path: "relay" })
+  await settle()
+  env.clock.advance(timing.switchBack)
+  await settle()
+  expect(env.relay.out.some((message) => message.t === "path.lost")).toBe(false)
+  expect((verified.stream as typeof app.stream).ended).toBe(true)
+})

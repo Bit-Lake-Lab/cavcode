@@ -74,6 +74,10 @@ export class RemoteSession implements DirectOwner {
   private lifecycle: Lifecycle
   /** No relay message read yet: the first one may be `path.resume`. */
   private fresh = true
+  /** Connections this session had and dropped: a late `path.switch` naming one is not answered (§3.6). */
+  private readonly gone = new Set<string>()
+  /** Waits for the client's side of a planned switch back the host started (§3.6). */
+  private switchBack?: Timer
 
   constructor(
     private readonly context: SessionContext,
@@ -168,17 +172,27 @@ export class RemoteSession implements DirectOwner {
     return relay
   }
 
-  /** Direct connections were turned off: back to the relay with a planned switch, or end if there is no relay. */
+  /**
+   * Direct connections were turned off: back to the relay with a planned switch, or end if there is no relay. A client
+   * that has not switched its own direction back within 10 s has lost the connection (§3.6).
+   */
   directDisabled() {
     if (this.lifecycle.name === "detached") return this.close()
-    if (this.outbox.destination.kind === "relay") return
-    this.latest = undefined
-    void this.outbox.switchTo(this.relayPath, JSON.stringify(switchMessage("relay")))
+    if (this.outbox.destination.kind !== "relay") {
+      this.latest = undefined
+      void this.outbox.switchTo(this.relayPath, JSON.stringify(switchMessage("relay")))
+    }
+    if (this.inbox.reading === RELAY || this.switchBack) return
+    this.switchBack = this.context.clock.after(this.context.timing.switchBack, () => {
+      this.switchBack = undefined
+      if (this.inbox.reading !== RELAY) this.connections.get(this.inbox.reading)?.fail("timeout")
+    })
   }
 
   close() {
     if (this.lifecycle.name === "closed") return
     this.lifecycle = new Closed()
+    this.switchBack?.cancel()
     this.tunnel.close()
     this.outbox.close()
     for (const connection of this.connections.values()) connection.close()
@@ -265,8 +279,27 @@ export class RemoteSession implements DirectOwner {
     const target = switchTarget(message)
     if (!target) return null
     if (target.path === RELAY) return RELAY
-    const connection = this.connections.get(target.conn ?? "")
-    return connection?.alive && connection.kind === target.path ? connection.id : null
+    const conn = target.conn ?? ""
+    const connection = this.connections.get(conn)
+    if (connection) return connection.alive && connection.kind === target.path ? connection.id : null
+    // A connection the host never had: the client writes where nothing reads, so both go back to the relay. One it
+    // already dropped needs nothing: the client has, or will have, the host's path.lost for it.
+    if (!this.gone.has(conn)) queueMicrotask(() => this.notConnected(conn))
+    return null
+  }
+
+  /** The client switched to a connection the host does not have (§3.6): `path.lost`, then both on the relay. */
+  private notConnected(conn: string) {
+    if (this.lifecycle.name === "closed" || this.gone.has(conn)) return
+    this.remember(conn)
+    this.context.log(`remote device ${this.info.name}: switched to a connection this computer does not have`)
+    this.dropDirect()
+    this.lifecycle.directGone(lostMessage(conn, "not connected"))
+  }
+
+  private remember(conn: string) {
+    this.gone.add(conn)
+    if (this.gone.size > 16) this.gone.delete(this.gone.values().next().value!)
   }
 
   private handle(message: Message) {
@@ -287,6 +320,10 @@ export class RemoteSession implements DirectOwner {
 
   /** The client's direction moved; following it back to the relay lets the connection close. */
   private moved(path: string) {
+    if (path === RELAY) {
+      this.switchBack?.cancel()
+      this.switchBack = undefined
+    }
     if (path === RELAY && this.outbox.destination.kind !== "relay") {
       this.latest = undefined
       void this.outbox.switchTo(this.relayPath, JSON.stringify(switchMessage("relay")))
@@ -322,6 +359,7 @@ export class RemoteSession implements DirectOwner {
     for (const connection of [...this.connections.values()])
       if (!this.inUse(connection)) {
         this.connections.delete(connection.id)
+        this.remember(connection.id)
         connection.retire()
         this.inbox.forget(connection.id)
       }
@@ -331,6 +369,7 @@ export class RemoteSession implements DirectOwner {
     if (this.connections.get(connection.id) !== connection) return
     const used = this.inUse(connection)
     this.connections.delete(connection.id)
+    this.remember(connection.id)
     this.inbox.forget(connection.id)
     if (!used) return
     this.context.log(`remote device ${this.info.name}: direct connection lost (${reason})`)
@@ -344,6 +383,7 @@ export class RemoteSession implements DirectOwner {
     const used = this.inUse(connection)
     connection.close()
     this.connections.delete(connection.id)
+    this.remember(connection.id)
     this.inbox.forget(connection.id)
     if (!used) return
     this.context.log(`remote device ${this.info.name}: its direct connection was lost`)
@@ -358,9 +398,14 @@ export class RemoteSession implements DirectOwner {
 
   /** After a loss every direct connection closes: the client asks for a new offer when it wants one. */
   private dropDirect() {
-    for (const connection of this.connections.values()) connection.close()
+    for (const connection of this.connections.values()) {
+      this.remember(connection.id)
+      connection.close()
+    }
     this.connections.clear()
     this.latest = undefined
+    this.switchBack?.cancel()
+    this.switchBack = undefined
   }
 }
 

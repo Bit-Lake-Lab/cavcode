@@ -31,6 +31,8 @@ export const timing = {
   idle: 15_000,
   /** A direct connection with nothing received for this long is lost (§3.7). */
   silence: 45_000,
+  /** A side that started a planned switch back and has not seen the other's after this long treats it as lost (§3.6). */
+  switchBack: 10_000,
   /** How long a session on a direct path outlives its relay socket, waiting for `path.resume` (§3.8). */
   grace: 600_000,
   /**
@@ -118,9 +120,13 @@ export const authMessage = (role: "host" | "client"): Message => ({ t: kinds.aut
 export const pingMessage: Message = { t: kinds.ping, v: version }
 export const pongMessage: Message = { t: kinds.pong, v: version }
 
-/** The paths a `path.hello` lists, or undefined when it is not one this version understands. */
+/**
+ * The paths a `path.hello` lists, or undefined when it is not one this version understands. A hello of this version
+ * without a usable list lists nothing: it still gets an answer (a refusal), as every hello does (§3.2).
+ */
 export function helloPaths(message: Message): readonly string[] | undefined {
-  if (message.t !== kinds.hello || message.v !== version || !Array.isArray(message.paths)) return undefined
+  if (message.t !== kinds.hello || message.v !== version) return undefined
+  if (!Array.isArray(message.paths)) return []
   return message.paths.filter((path): path is string => typeof path === "string").slice(0, 8)
 }
 
