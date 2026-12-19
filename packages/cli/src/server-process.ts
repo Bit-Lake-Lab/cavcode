@@ -19,6 +19,7 @@ import { ServiceRegistration } from "./services/service-registration"
 import { RemoteTunnel } from "./services/remote-tunnel"
 import { WebUi } from "./services/web-ui"
 import { databasePath } from "./database-path"
+import { CavcodeService } from "@cavcode/cavcode/hooks/service" // cavcode:
 
 export type Mode = "default" | "service" | "stdio"
 
@@ -209,6 +210,7 @@ const processEffect = Effect.fnUntraced(function* (options: Options) {
         }),
       )
       if (server === undefined) return
+      if (options.mode === "service") yield* CavcodeService.start({ password, address: server.address }) // cavcode: account heartbeat, remote host
       if (registrationFile !== undefined && config.remote !== undefined && NetAddress.isInetAddress(server.address)) {
         const bound = NetAddress.formatIp(server.address.address)
         // A wildcard bind also listens on loopback, which is all the tunnel needs to reach.

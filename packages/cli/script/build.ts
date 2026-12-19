@@ -16,9 +16,10 @@ import { resolveOpencodePty } from "./opencode-pty"
 import { resolveRipgrep } from "./ripgrep"
 import { NativeArch } from "../../../script/native-arch"
 import { bundledModelsSnapshot, modelsSnapshotPlugin } from "../../core/script/models-snapshot"
+import { CavcodeBuild } from "@cavcode/cavcode/build/hooks" // cavcode:
 
 const dir = path.resolve(import.meta.dirname, "..")
-const binary = "opencode"
+const binary = CavcodeBuild.binary // cavcode:
 const outdir = path.resolve(
   dir,
   process.argv.find((arg) => arg.startsWith("--outdir="))?.slice("--outdir=".length) ?? "dist",
@@ -205,6 +206,7 @@ export default { path: file, sha256: ${JSON.stringify(ripgrep.sha256)} }`
     entrypoints: ["./src/index.ts", "./src/photon-worker.ts", "./src/claude-folder-worker.ts"],
     tsconfig: "./tsconfig.json",
     plugins: [
+      ...CavcodeBuild.plugins(item), // cavcode: our overrides and rewrites run first
       appAssetsPlugin,
       solidPlugin,
       parcelWatcherPlugin,
@@ -242,6 +244,7 @@ export default { path: file, sha256: ${JSON.stringify(ripgrep.sha256)} }`
     define: {
       OPENCODE_VERSION: `'${Script.version}'`,
       OPENCODE_CLI_NAME: "'opencode'",
+      ...CavcodeBuild.define, // cavcode:
       OPENCODE_CHANNEL: `'${Script.channel}'`,
       OPENCODE_ARTIFACT: `'cli'`,
       ...(highlights ? { OPENCODE_RELEASE_HIGHLIGHTS: JSON.stringify(highlights) } : {}),

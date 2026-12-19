@@ -1,4 +1,5 @@
 export * as PluginInternal from "./internal.js"
+import { CavcodePlugins } from "@cavcode/cavcode/hooks/plugins" // cavcode:
 
 import type { Plugin } from "@opencode/plugin/effect/plugin"
 import { LayerNode } from "@opencode/util/effect/layer-node"
@@ -330,7 +331,7 @@ export const list = Effect.fn("PluginInternal.list")(function* () {
         }) satisfies Generation,
     )
   return {
-    pre: resolve(pre),
-    post: resolve(post),
+    pre: resolve(CavcodePlugins.pre(pre)), // cavcode: allowlist upstream built-ins, add ours
+    post: resolve(CavcodePlugins.post(post)), // cavcode:
   }
 })

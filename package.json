@@ -37,7 +37,8 @@
       "packages/*",
       "packages/plugins/*",
       "services/*",
-      "packages/data/*"
+      "packages/data/*",
+      "cavcode"
     ],
     "catalog": {
       "@anomaly/tear": "0.3.1",
@@ -109,6 +110,7 @@
   "devDependencies": {
     "@anomaly/tear": "catalog:",
     "@ast-grep/cli": "0.44.0",
+    "@cavcode/cavcode": "workspace:*",
     "@hona/strobe": "catalog:",
     "@opencode/client": "workspace:*",
     "@oxlint/plugins": "1.93.0",

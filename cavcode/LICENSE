@@ -1,0 +1,11 @@
+Copyright (c) 2026 BitLake Lab LLC. All rights reserved.
+
+This license covers the files in the cavcode/ directory of this repository and
+the CavCode-specific changes marked "cavcode:" in other files. It does not cover
+opencode, which remains under its MIT License (see LICENSE at the repository
+root and NOTICE).
+
+No part of the files covered by this license may be copied, modified,
+distributed or used except as expressly permitted by BitLake Lab LLC in
+writing. The CavCode binaries published by BitLake Lab LLC may be downloaded,
+installed and used free of charge.

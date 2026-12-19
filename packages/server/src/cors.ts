@@ -1,6 +1,6 @@
 import { Context } from "effect"
 
-const opencodeOrigin = /^https:\/\/([a-z0-9-]+\.)*opencode\.ai$/
+const opencodeOrigin = /(?!)/ // cavcode: no hosted origin may call the local server (upstream trusts *.opencode.ai)
 
 export type CorsOptions = { readonly cors?: ReadonlyArray<string> }
 

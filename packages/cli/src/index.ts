@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 
+import { CavcodeCli } from "@cavcode/cavcode/hooks/cli" // cavcode: first, so its env defaults apply before anything reads them
 import { ensurePluginRuntime } from "@opencode/plugin/runtime"
 import { NodeRuntime, NodeServices } from "@effect/platform-node"
 import { Cause, Effect } from "effect"
@@ -144,7 +145,7 @@ Effect.gen(function* () {
     local: OPENCODE_LOCAL,
     args: loggedArgs,
   })
-  return yield* Runtime.run(Commands, Handlers, { version: OPENCODE_VERSION })
+  return yield* Runtime.run(...CavcodeCli.commands(Commands, Handlers), { version: CavcodeCli.version }) // cavcode:
 }).pipe(
   Effect.catchCause((cause) =>
     Effect.logError("cli process failed", {
@@ -154,6 +155,7 @@ Effect.gen(function* () {
   ),
   Effect.annotateLogs({ role: "cli" }),
   Effect.provide(Config.layer),
+  Effect.provide(CavcodeCli.layer), // cavcode: our updater and startup preparation
   Effect.provide(Updater.layer),
   Effect.provide(
     LayerNode.compile(LayerNode.group([Global.node, AppProcess.node, Npm.node, EffectFlock.node]), {
