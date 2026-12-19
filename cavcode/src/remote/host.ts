@@ -1,5 +1,6 @@
 // The remote host: the background service's socket to the relay (cavchat-cloud docs/API.md, "CavCode remote
-// sessions"), one encrypted channel per connected app, each tunnelling the service's own API (remote-api.md).
+// sessions"), one session per connected app, each tunnelling the service's own API (remote-api.md) over its relay
+// channel or a direct connection (cavchat-cloud docs/DIRECT.md).
 import fs from "fs"
 import path from "path"
 import { SignedOutError } from "../account/api"
@@ -23,8 +24,13 @@ import {
   protocol,
   toBase64url,
 } from "./crypto"
-import { type RemoteDevice, RemoteStatusFile, type RemoteStatus } from "./status"
-import { type Local, StreamRefused, Tunnel } from "./tunnel"
+import type { PathKind } from "./direct/protocol"
+import { type DirectOptions, DirectService, environmentOptions } from "./direct/service"
+import type { Timer } from "./direct/clock"
+import { RelayChannel } from "./relay-channel"
+import { RemoteSession, type SessionContext, type SessionDevice } from "./session"
+import { RemoteStatusFile, type RemoteStatus } from "./status"
+import { type Local, StreamRefused } from "./tunnel"
 
 export interface HostOptions {
   /** The background service's loopback port and password. */
@@ -32,16 +38,22 @@ export interface HostOptions {
   readonly password: string
   readonly name?: string
   readonly log?: (message: string) => void
+  /** Direct connections: on unless `enabled` is false; tests also inject clocks, servers and addresses. */
+  readonly direct?: DirectOptions
 }
 
-interface Channel {
-  readonly id: string
-  readonly cipher: Cipher
-  readonly tunnel: Tunnel
-  readonly device: RemoteDevice
-  queue: Promise<void>
-  inbound: Promise<void>
+/** The relay socket while it is registered, and what the relay said it supports (DIRECT.md §2.1). */
+interface RelayLink {
+  readonly features: ReadonlySet<string>
+  readonly irohRelays: readonly string[]
+  send(message: Record<string, unknown>): void
 }
+
+/** Path values the relay counts in a `path` report (DIRECT.md §2.2). */
+const reported: ReadonlySet<PathKind> = new Set(["relay", "lan", "iroh"])
+
+const strings = (value: unknown) =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string").slice(0, 16) : []
 
 /** This computer's remote key, kept so its fingerprint stays the same from one connection to the next. */
 export async function hostKey(): Promise<KeyPair> {
@@ -113,25 +125,74 @@ export function relayURL() {
 }
 
 export class RemoteHost {
-  private readonly channels = new Map<string, Channel>()
+  /** Relay channels by id; each hands its frames to the session that owns it now. */
+  private readonly channels = new Map<string, RelayChannel>()
+  /** Every live session, attached or detached. */
+  private readonly sessions = new Set<RemoteSession>()
   /** Channels whose keys are still being derived; their first frames wait for them. */
   private readonly opening = new Map<string, Promise<void>>()
   private status: Omit<RemoteStatus, "pid" | "updated"> = { state: "connecting", devices: [] }
   private readonly log: (message: string) => void
   private readonly local: Local
+  private readonly context: SessionContext
+  private link?: RelayLink
+  /** Path reports waiting to go, by channel. */
+  private readonly reports = new Map<string, Timer>()
+  readonly direct: DirectService
 
   constructor(private readonly options: HostOptions) {
     this.log = options.log ?? (() => {})
     this.local = localAPI(options.port, options.password)
+    this.direct = new DirectService({ ...environmentOptions(), log: this.log, ...options.direct })
+    this.context = {
+      local: this.local,
+      checks: { projects: () => this.projects() },
+      direct: this.direct,
+      clock: this.direct.clock,
+      timing: this.direct.timing,
+      log: this.log,
+      changed: () => this.publish({}),
+      report: (channel) => this.report(channel),
+      resume: (fresh, offer, proof) => this.resume(fresh, offer, proof),
+      closed: (session) => {
+        if (!this.sessions.delete(session)) return
+        this.log(`remote device disconnected: ${session.device.name}`)
+        this.publish({})
+      },
+    }
   }
 
   private publish(change: Partial<Omit<RemoteStatus, "pid" | "updated">>) {
-    this.status = { ...this.status, ...change, devices: [...this.channels.values()].map((channel) => channel.device) }
+    this.status = {
+      ...this.status,
+      ...change,
+      direct: this.direct.isEnabled,
+      devices: [...this.sessions].map((session) => session.device),
+    }
     RemoteStatusFile.write(this.status)
+  }
+
+  /**
+   * Turns direct connections on or off while running. Off revokes the offers, stops the listener and moves every
+   * session back to the relay with a planned switch (DIRECT.md §3.6).
+   */
+  setDirect(enabled: boolean) {
+    if (!this.direct.setEnabled(enabled)) return
+    if (!enabled) for (const session of [...this.sessions]) session.directDisabled()
+    this.publish({})
   }
 
   /** Stays connected, reconnecting with backoff, until the signal aborts or the account is signed out. */
   async run(signal: AbortSignal) {
+    try {
+      await this.loop(signal)
+    } finally {
+      this.closeSessions()
+      this.direct.stop()
+    }
+  }
+
+  private async loop(signal: AbortSignal) {
     const key = await hostKey()
     const name = (this.options.name ?? hostName()).slice(0, 60) || "CavCode"
     this.publish({ state: "connecting", name, fingerprint: await fingerprint(key.publicKey) })
@@ -143,6 +204,7 @@ export class RemoteHost {
         credentials = { idToken: account.idToken, sessionId: account.sessionId }
       } catch (error) {
         if (error instanceof SignedOutError) {
+          this.closeSessions()
           this.publish({ state: "signed_out", error: error.message })
           return
         }
@@ -156,7 +218,12 @@ export class RemoteHost {
       }
       const started = Date.now()
       const result = await this.connect(key, name, credentials, signal)
-      this.closeChannels()
+      this.link = undefined
+      for (const timer of this.reports.values()) timer.cancel()
+      this.reports.clear()
+      // A session on a direct path outlives the relay socket for a while; 4401 and turning remote off end them all.
+      if (signal.aborted || result.code === 4401) this.closeSessions()
+      else this.relayClosed(result.code)
       if (signal.aborted) break
       if (result.code === 4401) {
         // The CavChat session ended: sign out here too.
@@ -171,6 +238,7 @@ export class RemoteHost {
           (error) => error,
         )
         if (problem instanceof SignedOutError) {
+          this.closeSessions()
           this.publish({ state: "signed_out", hostID: undefined, error: problem.message })
           return
         }
@@ -180,7 +248,7 @@ export class RemoteHost {
       await sleep(result.code === 1001 ? 500 : delay, signal)
       delay = Math.min(delay * 2, 60_000)
     }
-    this.closeChannels()
+    this.closeSessions()
     this.publish({ state: "off", hostID: undefined, error: undefined })
   }
 
@@ -232,6 +300,7 @@ export class RemoteHost {
             return send({ type: "pong" })
           case "registered":
             registered = true
+            this.link = { features: new Set(strings(message.features)), irohRelays: strings(message.iroh_relays), send }
             this.log(`remote access connected as ${message.host_id}`)
             return this.publish({ state: "connected", hostID: message.host_id, error: undefined })
           case "open": {
@@ -241,9 +310,9 @@ export class RemoteHost {
             return
           }
           case "data":
-            return this.data(message, send)
+            return this.data(message)
           case "close":
-            return this.drop(message.channel)
+            return this.drop(String(message.channel ?? ""))
         }
       })
       socket.addEventListener("close", (event) => {
@@ -263,8 +332,7 @@ export class RemoteHost {
     try {
       const clientKey = fromBase64url(message.public_key)
       const keys = await deriveKeys(key, clientKey, "host")
-      const cipher = new Cipher(keys.send, keys.receive)
-      const device: RemoteDevice = {
+      const device: SessionDevice = {
         channel: channelID,
         id: message.device?.id,
         name: String(message.device?.name ?? "Unknown device").slice(0, 60),
@@ -272,25 +340,14 @@ export class RemoteHost {
         fingerprint: await fingerprint(clientKey),
         since: Date.now(),
       }
-      const channel: Channel = {
-        id: channelID,
-        cipher,
-        device,
-        queue: Promise.resolve(),
-        inbound: Promise.resolve(),
-        tunnel: new Tunnel(this.local, { projects: () => this.projects() }, (frames) => {
-          // One queue entry for all the frames of a message, so the fragments of one never interleave with another's.
-          const next = channel.queue.then(async () => {
-            for (const text of frames) {
-              if (!this.channels.has(channelID)) return
-              send({ type: "data", channel: channelID, payload: await cipher.seal(text) })
-            }
-          })
-          channel.queue = next.catch(() => {})
-          return next
-        }),
-      }
-      this.channels.set(channelID, channel)
+      const relay = new RelayChannel(channelID, new Cipher(keys.send, keys.receive), send, () => {
+        // A frame that does not open ends the channel.
+        send({ type: "close", channel: channelID })
+        this.drop(channelID)
+      })
+      const session = new RemoteSession(this.context, relay, device)
+      this.channels.set(channelID, relay)
+      this.sessions.add(session)
       this.log(`remote device connected: ${device.name}`)
       this.publish({})
     } catch {
@@ -298,41 +355,79 @@ export class RemoteHost {
     }
   }
 
-  private data(message: Record<string, any>, send: (message: unknown) => void) {
-    const opening = this.opening.get(String(message.channel ?? ""))
-    if (opening) return void opening.then(() => this.data(message, send))
-    const channel = this.channels.get(String(message.channel ?? ""))
-    if (!channel || typeof message.payload !== "string") return
-    const payload = message.payload
-    // Frames open strictly in order: each one waits for the previous.
-    channel.inbound = channel.inbound.then(async () => {
-      if (!this.channels.has(channel.id)) return
-      let text: string
-      try {
-        text = await channel.cipher.open(payload)
-      } catch {
-        send({ type: "close", channel: channel.id })
-        this.drop(channel.id)
-        return
-      }
-      channel.tunnel.receive(text)
-    })
+  private data(message: Record<string, any>) {
+    const channelID = String(message.channel ?? "")
+    const opening = this.opening.get(channelID)
+    if (opening) return void opening.then(() => this.data(message))
+    if (typeof message.payload === "string") this.channels.get(channelID)?.receive(message.payload)
   }
 
+  /** The relay closed a channel (the app left), or a frame did not open: its session ends, direct path included. */
   private drop(channelID: string) {
     const opening = this.opening.get(channelID)
     if (opening) return void opening.then(() => this.drop(channelID))
-    const channel = this.channels.get(channelID)
-    if (!channel) return
-    channel.tunnel.close()
+    const relay = this.channels.get(channelID)
+    if (!relay) return
+    relay.close()
     this.channels.delete(channelID)
-    this.log(`remote device disconnected: ${channel.device.name}`)
+    for (const session of [...this.sessions]) if (session.channel === channelID) session.close()
+  }
+
+  /** The relay socket closed: sessions on a direct path wait detached for a resume, the others end. */
+  private relayClosed(code: number) {
+    for (const relay of this.channels.values()) relay.close()
+    this.channels.clear()
+    for (const session of [...this.sessions]) session.relayClosed(code)
     this.publish({})
   }
 
-  private closeChannels() {
-    for (const channel of this.channels.values()) channel.tunnel.close()
+  private closeSessions() {
+    for (const relay of this.channels.values()) relay.close()
     this.channels.clear()
+    for (const session of [...this.sessions]) session.close()
+  }
+
+  /**
+   * Tells the relay where a channel's data now travels, when it takes such reports (DIRECT.md §2.2): a moment later,
+   * with the path as it is then, and only if the channel is still open.
+   */
+  private report(channel: string) {
+    if (!this.link?.features.has("path-report")) return
+    this.reports.get(channel)?.cancel()
+    this.reports.set(
+      channel,
+      this.direct.clock.after(this.direct.timing.report, () => {
+        this.reports.delete(channel)
+        const session = [...this.sessions].find((candidate) => candidate.channel === channel)
+        if (!session || !this.link?.features.has("path-report") || !this.channels.get(channel)?.alive) return
+        if (reported.has(session.path)) this.link.send({ type: "path", channel, path: session.path })
+      }),
+    )
+  }
+
+  /**
+   * `path.resume` on a fresh channel (DIRECT.md §3.8): a detached session with a live connection for that offer and a
+   * proof that checks in constant time takes the channel; the fresh session ends without a trace.
+   */
+  private resume(fresh: RemoteSession, offer: string, proof: string) {
+    const channel = fresh.channel
+    let bytes: Uint8Array
+    try {
+      bytes = fromBase64url(proof)
+    } catch {
+      return false
+    }
+    if (!channel) return false
+    const session = [...this.sessions].find(
+      (candidate) => candidate.state === "detached" && candidate.resumableBy(offer),
+    )
+    if (!session || !session.resumableBy(offer)!.proves(channel, bytes)) return false
+    const { session: _session, path: _path, detached: _detached, ...device } = fresh.device
+    // A resume comes from the device that held the connection.
+    if (session.device.id && device.id && session.device.id !== device.id) return false
+    this.sessions.delete(fresh)
+    const relay = fresh.surrender()
+    return !!relay && session.attach(relay, device)
   }
 
   private async projects() {
