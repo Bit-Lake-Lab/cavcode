@@ -150,6 +150,7 @@ packages/core/src/plugin/system-prompt/gpt-astra.txt	1 kind(s) of mention in tex
 packages/core/src/plugin/system-prompt/gpt.txt	1 kind(s) of mention in text	=>	CavCode
 packages/core/src/push/crypto.ts	"OpenCode mobile notifications v2"	=>	"CavCode mobile notifications v2"
 packages/core/src/push/watcher.ts	"OpenCode"	=>	"CavCode"
+packages/core/src/session/runner/model.ts	return `No model is available for session ${this.sessionID}`	=>	return `No model is installed. Download one with /download in CavCode, or: cavcode models pull <id> (list them with: cavcode models)`
 packages/core/src/session/runner/prompt/system.txt	1 kind(s) of mention in text	=>	CavCode
 packages/core/src/session/to-session-error.ts	"Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models."	=>	"Free usage limit reached. Connect a provider or subscribe to CavCode Go to keep going, or switch models."
 packages/core/src/session/to-session-error.ts	"\n\nIf this certificate is trusted elsewhere, the OpenCode background service may have started before it changed. "	=>	"\n\nIf this certificate is trusted elsewhere, the CavCode background service may have started before it changed. "

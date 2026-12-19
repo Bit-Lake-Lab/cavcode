@@ -3,7 +3,14 @@ import os from "os"
 import { Paths } from "../paths"
 import { readJson, writeJson } from "../util/json-file"
 import { ensure } from "./ensure"
-import { type CatalogModel, type Endpoint, type InstalledModel, MeshError, type PullProgress } from "./types"
+import {
+  type CatalogModel,
+  type Endpoint,
+  type InstalledModel,
+  MeshError,
+  type PullProgress,
+  type Sampling,
+} from "./types"
 
 async function call(endpoint: Endpoint, route: string, init: RequestInit = {}) {
   const response = await fetch(`${endpoint.url}${route}`, {
@@ -117,6 +124,7 @@ export interface CachedModel {
   readonly tools: boolean
   readonly vision: boolean
   readonly reasoning: boolean
+  readonly sampling?: Sampling
 }
 
 export interface Cache {
@@ -153,6 +161,7 @@ export async function sync(endpoint?: Endpoint) {
         tools: capability(model.capabilities, "tools") ?? entry?.capabilities?.tools ?? true,
         vision: capability(model.capabilities, "vision") ?? entry?.capabilities?.vision ?? false,
         reasoning: capability(model.capabilities, "reasoning") ?? entry?.capabilities?.reasoning ?? false,
+        ...(entry?.sampling ? { sampling: entry.sampling } : {}),
       }
     }),
   }
@@ -170,14 +179,16 @@ export function offered(entries: readonly CatalogModel[]) {
   return entries.filter((entry) => !entry.min_ram_gb || entry.min_ram_gb <= ram + 0.5)
 }
 
-/** The first-run pick: the largest recommended tier that fits this computer's memory. */
+/**
+ * The first-run pick: the largest recommended entry this computer has the memory for (the catalog may leave any tier
+ * out), else the smallest entry that fits. Undefined when nothing fits.
+ */
 export function recommended(entries: readonly CatalogModel[]) {
   const fits = offered(entries)
-  for (const tier of ["large", "medium", "small"]) {
-    const match = fits.find((entry) => entry.recommended === tier)
-    if (match) return match
-  }
-  return undefined
+  const size = (entry: CatalogModel) => entry.size_bytes ?? (entry.min_ram_gb ?? 0) * 1e9
+  const picks = fits.filter((entry) => entry.recommended).sort((a, b) => size(b) - size(a))
+  if (picks[0]) return picks[0]
+  return [...fits].sort((a, b) => size(a) - size(b))[0]
 }
 
 export function formatBytes(bytes: number | undefined) {

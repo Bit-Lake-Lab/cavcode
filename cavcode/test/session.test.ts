@@ -49,6 +49,8 @@ test("a prompt runs the agent loop on the local runtime", async () => {
   const chats = mesh.requests.filter((request) => request.path === "/v1/chat/completions")
   expect(chats.length).toBeGreaterThanOrEqual(2)
   expect(chats.every((request) => request.body.model === "tiny-test")).toBe(true)
+  // The model card's sampling reaches the runtime; fields the agent sets itself are left alone.
+  expect(chats.every((request) => request.body.top_k === 20 && request.body.min_p === 0)).toBe(true)
 })
 
 test("nothing left this machine", () => {

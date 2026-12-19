@@ -33,6 +33,7 @@ export const defaultCatalog = [
     capabilities: { tools: true, vision: false, reasoning: true },
     min_ram_gb: 1,
     recommended: "small",
+    sampling: { temperature: 0.6, top_p: 0.95, top_k: 20, min_p: 0 },
   },
   {
     id: "huge-test",

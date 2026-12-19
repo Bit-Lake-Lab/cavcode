@@ -20,6 +20,38 @@ function errorResponse(status: number, code: string, message: string) {
   })
 }
 
+const samplingFields = ["temperature", "top_p", "top_k", "min_p"] as const
+
+/**
+ * The request body with the model card's sampling defaults added where the request leaves them unset (an agent's
+ * temperature or top_p, or the user's model settings, win). Undefined when nothing changes.
+ */
+export async function withSampling(request: Request, model: Pick<MeshClient.CachedModel, "sampling"> | undefined) {
+  const sampling = model?.sampling
+  if (!sampling || request.method !== "POST") return undefined
+  if (!(request.headers.get("content-type") ?? "").includes("application/json")) return undefined
+  let body: Record<string, unknown>
+  try {
+    body = JSON.parse(await request.clone().text())
+  } catch {
+    return undefined
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return undefined
+  let changed = false
+  for (const field of samplingFields) {
+    if (typeof sampling[field] !== "number" || body[field] !== undefined) continue
+    body[field] = sampling[field]
+    changed = true
+  }
+  return changed ? JSON.stringify(body) : undefined
+}
+
+function requestInit(request: Request): RequestInit {
+  const headers = new Headers(request.headers)
+  headers.delete("content-length")
+  return { method: request.method, headers, signal: request.signal }
+}
+
 export const ProviderPlugin = define({
   id: "cavcode.provider.cavs",
   effect: Effect.fn(function* (ctx) {
@@ -91,7 +123,14 @@ export const ProviderPlugin = define({
             const target = new URL(endpoint.url)
             url.protocol = target.protocol
             url.host = target.host
-            const request = new Request(url.toString(), event.request)
+            const body = await withSampling(
+              event.request,
+              loaded.models.find((item) => item.id === event.model.id),
+            )
+            const request = new Request(
+              url.toString(),
+              body === undefined ? event.request : { ...requestInit(event.request), body },
+            )
             request.headers.set("authorization", `Bearer ${endpoint.token}`)
             event.request = request
           } catch (error) {
