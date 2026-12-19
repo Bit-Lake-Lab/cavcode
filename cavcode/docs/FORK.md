@@ -641,9 +641,27 @@ asked nor was refused. Two fixes:
     - A writer's sources are checked like its destinations, so `cp` from
       outside into the project asks too.
     - A loop over `"$f"` asks.
-    - It guards what the command line names. It is not a sandbox: a script, a
-      program or inline code (`python -c`) can still write anywhere.
     - PowerShell commands are left to upstream.
+  - **Inline code.** A third live check ran
+    `python3 -c "open('<home>/outside-py.txt','w').write('x')"`, which the
+    shell reading let through.
+    - The code given to `python* -c`, `node`/`bun`/`deno -e|--eval|-p`,
+      `deno eval`, `perl`/`ruby -e`, `osascript -e` and `php -r` is now
+      searched for string literals that name a path, or hold one. That is a
+      literal that starts at `/`, a drive letter, `~` or `$HOME`, or climbs
+      with `..`. It catches `open('/x')` and `os.system('echo > ~/x')`.
+    - Code that builds its paths cannot be read, so the request is `*`. That
+      means code using `expanduser`, `environ`, `getenv`, `homedir`,
+      `process.env`, `ENV[`, `Dir.home`, temporary folders, `chdir` or
+      `HOME`, or joining onto `"/"`. Code the shell expands (`"…$X…"`) is
+      the same.
+    - `python3 -c "print(1)"` and writes inside the project still go
+      through.
+  - **This is a heuristic, not a sandbox.** It reads what the command line
+    names. A script file, a program, or code that assembles a path some other
+    way can still write anywhere. The real fix for unattended runs is an OS
+    sandbox around `--auto` (§11, question 13). Until then, run `--auto` only
+    where a stray write does no harm.
 - **Proof.**
   - `test/safety.test.ts`, in process: a write outside the project is
     required and refused, the write inside goes through, and a folder allowed
@@ -1153,6 +1171,11 @@ Also:
     proprietary? The repository is private either way.
 12. **Prune candidates** `packages/sdk`, `locale` and `nav-menus`: prune them
     only if turbo and Bun accept it (phase 2 decides).
+13. **An OS sandbox for `--auto`** (future, not built). Unattended commands
+    would run with writes limited to the project and a scratch folder:
+    `sandbox-exec` profiles on macOS, Landlock or bubblewrap on Linux, a
+    restricted token or AppContainer on Windows. That is the real fix that
+    §3.5's shell reading only approximates.
 
 ---
 

@@ -38,6 +38,11 @@ Safety fixes, also for anyone on 0.1.0:
   `sh -c` or `eval` of either. When CavCode cannot tell where a command
   writes (a variable or a command substitution as the target), it asks, and
   `--auto` refuses.
+- Inline code given to an interpreter (`python3 -c`, `node -e`, `perl -e`,
+  `ruby -e`, `osascript -e`, `php -r`, …) is checked too, for paths written in
+  it. This is a safeguard, not a sandbox: a script or program run by CavCode
+  can still write anywhere your user can, so keep `--auto` for work where
+  that is acceptable.
 
 Built on [opencode](https://opencode.ai) 2.6.4, as 0.1.0.
 
