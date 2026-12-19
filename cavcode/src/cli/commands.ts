@@ -66,7 +66,17 @@ export const Whoami = Spec.make("whoami", { description: "Show the CavChat accou
 export const Remote = Spec.make("remote", {
   description: "Let the CavChat apps of your account follow and drive sessions on this computer",
   commands: [
-    Spec.make("on", { description: "Turn remote access on" }),
+    Spec.make("on", {
+      description: "Turn remote access on",
+      params: {
+        direct: Flag.Boolean("direct").pipe(
+          Flag.withDescription(
+            "Let the apps on this network connect directly to this computer (on by default; --no-direct keeps them on the relay)",
+          ),
+          Flag.optional,
+        ),
+      },
+    }),
     Spec.make("off", { description: "Turn remote access off and disconnect every device" }),
     Spec.make("status", { description: "Show remote access and the connected devices" }),
   ],

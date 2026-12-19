@@ -2,11 +2,15 @@
 // the footers and announces each device that connects (FORK.md §8).
 import { Plugin } from "@opencode/plugin/tui"
 import { createEffect, on, Show } from "solid-js"
+import { pathLabel, type RemoteDevice } from "../remote/status"
 import { Settings } from "../settings"
 import { account, refreshRemote, refreshSettings, remote, settings } from "./state"
 import { requireSignIn } from "./account"
 
 const enabled = () => Settings.remoteEnabled(settings())
+
+/** A device stays the same session when it resumes on a new relay channel, so it is announced once. */
+const deviceKey = (device: RemoteDevice) => device.session ?? device.channel
 
 function label() {
   const status = remote()
@@ -67,7 +71,9 @@ async function showRemote(context: Plugin.Context) {
   const devices = (status?.devices ?? []).map((device) => ({
     title: device.name,
     value: `device:${device.channel}`,
-    description: [device.platform, device.fingerprint ? `key ${device.fingerprint}` : ""].filter(Boolean).join(" · "),
+    description: [device.platform, pathLabel(device), device.fingerprint ? `key ${device.fingerprint}` : ""]
+      .filter(Boolean)
+      .join(" · "),
     category: "Connected devices",
     disabled: true,
   }))
@@ -134,15 +140,12 @@ export default Plugin.define({
         let known: Set<string> | undefined
         createEffect(
           on(
-            () =>
-              remote()
-                ?.devices.map((device) => device.channel)
-                .join(",") ?? "",
+            () => remote()?.devices.map(deviceKey).join(",") ?? "",
             () => {
               const devices = remote()?.devices ?? []
               if (known)
                 for (const device of devices)
-                  if (!known.has(device.channel)) {
+                  if (!known.has(deviceKey(device))) {
                     const message = `${device.name} connected to this computer${device.fingerprint ? ` (key ${device.fingerprint})` : ""}`
                     context.ui.toast.show({ title: "Remote access", message })
                     void context.attention.notify({
@@ -151,7 +154,7 @@ export default Plugin.define({
                       notification: { when: "always" },
                     })
                   }
-              known = new Set(devices.map((device) => device.channel))
+              known = new Set(devices.map(deviceKey))
             },
           ),
         )
