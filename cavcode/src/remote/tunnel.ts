@@ -1,0 +1,248 @@
+// One remote client's channel, inside the encryption: requests, event streams and fragments (remote-api.md §3).
+import { type Checks, decide, streamAllowed } from "./allowlist"
+
+export interface LocalResponse {
+  readonly status: number
+  readonly body: unknown
+}
+
+/** The host's own server, reached over loopback with its password. */
+export interface Local {
+  request(
+    method: string,
+    path: string,
+    query: URLSearchParams,
+    body: unknown,
+    signal: AbortSignal,
+  ): Promise<LocalResponse>
+  stream(path: string, query: URLSearchParams, signal: AbortSignal): AsyncIterable<unknown>
+}
+
+export const limits = {
+  inflight: 16,
+  streams: 4,
+  message: 16 * 1024 * 1024,
+  fragment: 512 * 1024,
+  timeout: 60_000,
+  listLimit: 100,
+}
+
+type Message = Record<string, unknown> & { t?: unknown }
+
+const failure = (status: number, tag: string, message: string) => ({ status, body: { _tag: tag, message } })
+
+function query(input: unknown): URLSearchParams | undefined {
+  const params = new URLSearchParams()
+  if (input === undefined || input === null) return params
+  if (typeof input !== "object" || Array.isArray(input)) return undefined
+  for (const [key, value] of Object.entries(input)) {
+    if (typeof value === "string") params.append(key, value)
+    else if (Array.isArray(value) && value.every((item) => typeof item === "string"))
+      for (const item of value) params.append(key, item)
+    else return undefined
+  }
+  const limit = Number(params.get("limit"))
+  if (params.has("limit") && (!Number.isFinite(limit) || limit > limits.listLimit))
+    params.set("limit", String(limits.listLimit))
+  return params
+}
+
+function plain(params: URLSearchParams) {
+  const result: Record<string, string | string[]> = {}
+  for (const key of new Set(params.keys())) {
+    const values = params.getAll(key)
+    result[key] = values.length === 1 ? values[0]! : values
+  }
+  return result
+}
+
+const validID = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value > 0
+const validPath = (value: unknown): value is string =>
+  typeof value === "string" &&
+  value.startsWith("/") &&
+  !value.includes("?") &&
+  !value.includes("#") &&
+  !value.includes("..")
+
+/** Bytes a character takes once its slice is a JSON string inside a `frag` message. */
+function escapedLength(char: string) {
+  const code = char.codePointAt(0)!
+  if (char === '"' || char === "\\") return 2
+  if (code < 0x20) return "\b\f\n\r\t".includes(char) ? 2 : 6
+  return Buffer.byteLength(char)
+}
+
+/**
+ * Splits a message into slices whose escaped JSON is at most `size` bytes, never inside a code point, so that every
+ * `frag` stays far below the relay's payload limit once encrypted.
+ */
+export function fragments(text: string, size = limits.fragment) {
+  if (Buffer.byteLength(text) <= size) return [text]
+  const slices: string[] = []
+  let start = 0
+  let bytes = 0
+  let index = 0
+  for (const char of text) {
+    const length = escapedLength(char)
+    if (bytes + length > size) {
+      slices.push(text.slice(start, index))
+      start = index
+      bytes = 0
+    }
+    bytes += length
+    index += char.length
+  }
+  if (start < text.length) slices.push(text.slice(start))
+  return slices
+}
+
+export class Tunnel {
+  private readonly requests = new Map<number, AbortController>()
+  private readonly streams = new Map<number, AbortController>()
+  private buffer: string | undefined
+  private closed = false
+
+  constructor(
+    private readonly local: Local,
+    private readonly checks: Checks,
+    private readonly sendText: (text: string) => Promise<void>,
+  ) {}
+
+  /** Sends one message, in fragments when it is large; the caller's queue keeps them contiguous. */
+  async send(message: Record<string, unknown>) {
+    if (this.closed) return
+    const text = JSON.stringify(message)
+    const slices = fragments(text)
+    if (slices.length === 1) return this.sendText(text)
+    for (const [index, data] of slices.entries())
+      await this.sendText(JSON.stringify({ t: "frag", more: index < slices.length - 1, data }))
+  }
+
+  receive(text: string) {
+    if (this.closed) return
+    let message: Message
+    try {
+      message = JSON.parse(text)
+    } catch {
+      return
+    }
+    if (message.t === "frag") {
+      if (typeof message.data !== "string") return
+      this.buffer = (this.buffer ?? "") + message.data
+      if (this.buffer.length > limits.message) {
+        this.buffer = undefined
+        // The id of an oversized message is unknown; drop it and let the client time out on it.
+        return
+      }
+      if (message.more === true) return
+      const whole = this.buffer
+      this.buffer = undefined
+      try {
+        message = JSON.parse(whole)
+      } catch {
+        return
+      }
+    }
+    if (message.t === "req") void this.request(message)
+    else if (message.t === "sub") void this.subscribe(message)
+    else if (message.t === "unsub" && validID(message.id)) {
+      const stream = this.streams.get(message.id)
+      if (!stream) return
+      this.streams.delete(message.id)
+      stream.abort()
+      void this.send({ t: "end", id: message.id, reason: "unsub" })
+    }
+  }
+
+  private async request(message: Message) {
+    const id = message.id
+    if (!validID(id)) return
+    const respond = (response: LocalResponse) =>
+      this.send({ t: "res", id, status: response.status, body: response.body })
+    const method = typeof message.method === "string" ? message.method.toUpperCase() : ""
+    const params = query(message.query)
+    if (!method || !validPath(message.path) || !params)
+      return respond(failure(400, "InvalidRequestError", "The tunnel message is malformed"))
+    if (this.requests.has(id) || this.streams.has(id))
+      return respond(failure(400, "InvalidRequestError", `id ${id} is already in use`))
+    if (this.requests.size >= limits.inflight)
+      return respond(failure(429, "TooManyRequestsError", "Too many requests in flight"))
+    const body = message.body === undefined ? null : message.body
+    const decision = await decide({ method, path: message.path, query: plain(params), body }, this.checks)
+    if (!decision.allowed)
+      return respond(
+        failure(decision.status, decision.status === 413 ? "PayloadTooLargeError" : "ForbiddenError", decision.message),
+      )
+    const controller = new AbortController()
+    this.requests.set(id, controller)
+    const timer = setTimeout(() => controller.abort(new DOMException("timeout", "TimeoutError")), limits.timeout)
+    try {
+      await respond(await this.local.request(method, message.path, params, body, controller.signal))
+    } catch (error) {
+      if (this.closed) return
+      const timeout = controller.signal.aborted
+      await respond(
+        timeout
+          ? failure(504, "TimeoutError", "The host did not answer within 60 seconds")
+          : failure(502, "HostError", error instanceof Error ? error.message : "The host could not reach its service"),
+      )
+    } finally {
+      clearTimeout(timer)
+      this.requests.delete(id)
+    }
+  }
+
+  private async subscribe(message: Message) {
+    const id = message.id
+    if (!validID(id)) return
+    const respond = (response: LocalResponse) =>
+      this.send({ t: "res", id, status: response.status, body: response.body })
+    const params = query(message.query)
+    if (!validPath(message.path) || !params)
+      return respond(failure(400, "InvalidRequestError", "The tunnel message is malformed"))
+    if (!streamAllowed(message.path))
+      return respond(failure(403, "ForbiddenError", `${message.path} is not available remotely`))
+    if (this.requests.has(id) || this.streams.has(id))
+      return respond(failure(400, "InvalidRequestError", `id ${id} is already in use`))
+    if (this.streams.size >= limits.streams)
+      return respond(failure(429, "TooManyRequestsError", "Too many open streams"))
+    const controller = new AbortController()
+    this.streams.set(id, controller)
+    let reason = "closed"
+    let refused = false
+    try {
+      for await (const data of this.local.stream(message.path, params, controller.signal)) {
+        if (controller.signal.aborted) break
+        await this.send({ t: "evt", id, data })
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) reason = "error"
+      if (error instanceof StreamRefused) {
+        refused = true
+        await respond({ status: error.status, body: error.body })
+      }
+    } finally {
+      const own = this.streams.get(id) === controller
+      if (own) this.streams.delete(id)
+      if (own && !refused && !controller.signal.aborted && !this.closed) await this.send({ t: "end", id, reason })
+    }
+  }
+
+  close() {
+    this.closed = true
+    for (const controller of [...this.requests.values(), ...this.streams.values()]) controller.abort()
+    this.requests.clear()
+    this.streams.clear()
+  }
+}
+
+/** The service refused to open a stream; it becomes the `res` of the `sub`. */
+export class StreamRefused extends Error {
+  constructor(
+    readonly status: number,
+    readonly body: unknown,
+  ) {
+    super(`stream refused: ${status}`)
+  }
+}

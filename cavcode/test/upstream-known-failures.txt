@@ -1,0 +1,48 @@
+# Upstream tests that fail without any CavCode change, or that test what CavCode changes on purpose.
+# cavcode/script/test-upstream.sh fails only on tests not listed here. One "package: suite > test" per line.
+#
+# Measured on macOS arm64 against pure v2.6.4 (no CavCode code at all), with the same command:
+# - Ripgrep and search tools: the tests forbid network access and need ripgrep 16.0.0 already cached.
+# - Vcs, Snapshot, Git trees: time out on a loaded machine (they spawn many git processes); they pass when re-run alone.
+# - stats palette, tui media: fail on upstream's own tag.
+#
+# Changed on purpose by CavCode, even with CAVCODE_LOCK=off:
+# - core preload: the child process the test spawns drops CAVCODE_LOCK, so it sees CavCode's directory names.
+core: Core test environment > preload isolates Global.Path when bun test runs without script/test.ts
+
+# Fail on pure v2.6.4:
+cli: stats rendering > uses the OpenCode palette in color mode
+core: (unnamed)
+core: Ripgrep > cuts oversized line previews on whole characters
+core: Ripgrep > excludes protected directory trees from catch-all find results
+core: Ripgrep > glob honors hidden=false before limit=1
+core: Ripgrep > glob honors hidden=true before limit=10
+core: Ripgrep > glob honors hidden=undefined before limit=1
+core: Ripgrep > greps files with include filtering
+core: Ripgrep > greps lines that are not valid UTF-8
+core: Ripgrep > keeps ignored files out of catch-all find results
+core: Ripgrep > never includes git metadata
+core: Ripgrep > partial results > keeps matching files when an ignore glob is malformed and a symlink is broken
+core: Ripgrep > POSIX filenames > preserves leading and embedded backslashes in search results
+core: Ripgrep > returns a bounded preview for matches on oversized lines
+core: search tools > bounds omitted glob and grep limits
+core: search tools > glob distinguishes a malformed filename glob from an empty search
+core: search tools > glob honors hidden=false before limit=1
+core: search tools > glob honors hidden=true before limit=10
+core: search tools > glob honors hidden=undefined before limit=1
+core: search tools > glob treats null and undefined as literal directory names
+core: search tools > globs through an in-location external symlink without external approval
+core: search tools > grep distinguishes a malformed filename glob from an empty search
+core: search tools > handles explicit grep file and directory paths
+core: search tools > reports invalid grep regex details
+core: search tools > reports no grep matches
+core: search tools > requires external_directory approval for an explicit external glob path
+core: search tools > requires external_directory approval for external grep files and directories
+core: Snapshot > isolates snapshot indexes by canonical Git worktree
+core: Vcs > creates detached worktrees without review metadata and requires an explicit base without a named hint
+core: Vcs > diffs explicit remote-only bases without borrowing another fork's branch
+core: Vcs > ignores stale, deleted, renamed, and self-mirroring creation hints
+core: Vcs > lists an untracked folder as one entry and its entries from inside it when asked for folders
+core: Vcs > reviews every feature commit and local changes against inferred v2, not the unrelated default
+core: Vcs > uses an explicit diff base without treating upstream or Git config as a parent
+tui: without rich media, the palette offers no View media, and a pasted video's path stays text

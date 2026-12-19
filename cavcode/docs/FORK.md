@@ -42,6 +42,7 @@ Status: **design (phase 1)**. Nothing here is implemented yet.
    We prove it three ways: a provider/model lock test, an in-process egress
    test, a Docker DNS-sinkhole egress test of the compiled binary, and a
    ratchet on the hosts found in the binary.
+
 4. **Prune.** About 11,400 of upstream's 17,706 files are deleted: the desktop
    app, Rust ports, cloud services, SDKs, Nix, workflows, extra plugins and
    translated READMEs. Pruned paths are re-deleted automatically on every
@@ -118,6 +119,7 @@ Status: **design (phase 1)**. Nothing here is implemented yet.
 ### 1.3 What we change in upstream files
 
 Rules:
+
 - Every edit to an upstream file is a **hook**. A hook is the smallest change
   that hands control to `cavcode/`, and it carries a `// cavcode:` comment.
 - `cavcode/script/check-hooks.ts` keeps a manifest of expected hook counts per
@@ -126,20 +128,20 @@ Rules:
   - `git diff $(cat cavcode/UPSTREAM) -- . ':!cavcode' <prune paths>` must
     list exactly these files.
 
-| # | File | Change | Lines | Commits 2 mo / 1 mo |
-|---|---|---|---|---|
-| H1 | `packages/util/src/global.ts:12` | `const app = "cavcode"`. Own XDG data, config, cache and state dirs, also in dev and tests. | 1 | 0 / 0 |
-| H2 | `packages/core/src/plugin/internal.ts` | Import after line 1. `pre: resolve(CavcodePlugins.pre(pre))` and `post: resolve(CavcodePlugins.post(post))` in `list()` (lines 332-335). | 3 | 51 / 27 |
-| H3 | `packages/tui/src/plugin/builtins.ts` | Import, plus `...CavcodeTui.plugins` at the end of `builtins`. | 2 | 2 / 0 |
-| H4 | `packages/tui/src/logo.ts` | `logo` becomes the CavCode wordmark (`go` is kept). | 4 | 0 / 0 |
-| H5 | `packages/cli/src/index.ts` | Import. `Runtime.run(...CavcodeCli.commands(Commands, Handlers), { version: CavcodeCli.version })` (line 147). `Effect.provide(CavcodeCli.updater)` (line 157). | 3 | 9 / 5 |
-| H6 | `packages/cli/src/server-process.ts` | Import. After `if (server === undefined) return` (line 211): `if (options.mode === "service") yield* CavcodeService.start({ password, server })`. | 2 | 12 / 7 |
-| H7 | `packages/cli/script/build.ts` | Import. `const binary = CavcodeBuild.binary` (line 21). `...CavcodeBuild.plugins(item)` first in the plugin list (line 207). `...CavcodeBuild.define` after `OPENCODE_CLI_NAME` (line 244). | 4 | 14 / 5 |
-| H8 | `packages/cli/src/services/retained-image.ts:64` | Windows: retain `~/.cavcode/bin/cavcode.exe`. | 1 | 0 / 0 |
-| H9 | `packages/server/src/cors.ts:3,18` | Trust our origin instead of `https://*.opencode.ai`. Security-relevant, because the default trust applies to every request. | 1–2 | 0 / 0 |
-| H10 | `package.json` | `"cavcode"` added to `workspaces.packages`. Possibly also dropping the orphaned `vite@8.2.4` patch entry (see 1.4). | 1–2 | 122 / 27 (version bumps; auto) |
-| H11 | `.gitignore` | Append `.claude/`. | 1 | 3 / 3 |
-| H12 | `README.md` | Replaced by ours (credits opencode). The sync rule is "ours wins". | — | 7 / 1 |
+| #   | File                                             | Change                                                                                                                                                                                      | Lines | Commits 2 mo / 1 mo            |
+| --- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ------------------------------ |
+| H1  | `packages/util/src/global.ts:12`                 | `const app = "cavcode"`. Own XDG data, config, cache and state dirs, also in dev and tests.                                                                                                 | 1     | 0 / 0                          |
+| H2  | `packages/core/src/plugin/internal.ts`           | Import after line 1. `pre: resolve(CavcodePlugins.pre(pre))` and `post: resolve(CavcodePlugins.post(post))` in `list()` (lines 332-335).                                                    | 3     | 51 / 27                        |
+| H3  | `packages/tui/src/plugin/builtins.ts`            | Import, plus `...CavcodeTui.plugins` at the end of `builtins`.                                                                                                                              | 2     | 2 / 0                          |
+| H4  | `packages/tui/src/logo.ts`                       | `logo` becomes the CavCode wordmark (`go` is kept).                                                                                                                                         | 4     | 0 / 0                          |
+| H5  | `packages/cli/src/index.ts`                      | Import. `Runtime.run(...CavcodeCli.commands(Commands, Handlers), { version: CavcodeCli.version })` (line 147). `Effect.provide(CavcodeCli.updater)` (line 157).                             | 3     | 9 / 5                          |
+| H6  | `packages/cli/src/server-process.ts`             | Import. After `if (server === undefined) return` (line 211): `if (options.mode === "service") yield* CavcodeService.start({ password, server })`.                                           | 2     | 12 / 7                         |
+| H7  | `packages/cli/script/build.ts`                   | Import. `const binary = CavcodeBuild.binary` (line 21). `...CavcodeBuild.plugins(item)` first in the plugin list (line 207). `...CavcodeBuild.define` after `OPENCODE_CLI_NAME` (line 244). | 4     | 14 / 5                         |
+| H8  | `packages/cli/src/services/retained-image.ts:64` | Windows: retain `~/.cavcode/bin/cavcode.exe`.                                                                                                                                               | 1     | 0 / 0                          |
+| H9  | `packages/server/src/cors.ts:3,18`               | Trust our origin instead of `https://*.opencode.ai`. Security-relevant, because the default trust applies to every request.                                                                 | 1–2   | 0 / 0                          |
+| H10 | `package.json`                                   | `"cavcode"` added to `workspaces.packages`. Possibly also dropping the orphaned `vite@8.2.4` patch entry (see 1.4).                                                                         | 1–2   | 122 / 27 (version bumps; auto) |
+| H11 | `.gitignore`                                     | Append `.claude/`.                                                                                                                                                                          | 1     | 3 / 3                          |
+| H12 | `README.md`                                      | Replaced by ours (credits opencode). The sync rule is "ours wins".                                                                                                                          | —     | 7 / 1                          |
 
 Totals: 12 files and about 25 lines of code. Only H2 sits in a file that
 changes often (about one commit a day). Its hook is in `list()`, which changed
@@ -152,36 +154,39 @@ Pruned paths are deleted on `main` and **re-deleted on every sync**, which
 also removes new upstream files under them. 128 such files appeared between
 v2.6.1 and v2.6.4.
 
-| Path | Files at v2.6.4 | Upstream commits, last month | Why it goes |
-|---|---|---|---|
-| `.github/workflows` | 28 | 35 | Upstream CI, release and bots. They use opencode infra and secrets. |
-| `.github/{ISSUE_TEMPLATE,CODEOWNERS,pull_request_template.md,catalog-refresh,nix-hashes}` | few | — | Upstream team process. |
-| `packages/desktop` | 4,616 | 4,105 | Rust desktop app and web UI. We build headless (`--skip-web-ui`); the CavChat apps are our UI. |
-| `packages/cli-rs` | 2,278 | 276 | Rust client rewrite, not shipped. |
-| `packages/ai-rs` | 302 | 97 | Rust port of `@opencode/ai`, crates.io. |
-| `packages/process-daemon` | 64 | 5 | Rust PTY daemon. The CLI embeds the prebuilt npm `@opencode/pty@0.6.1`. |
-| `packages/plugins` | 121 | 16 | Cloudflare, Vercel, S3 and Figma artifact plugins. |
-| `packages/data` | 221 | 60 | opencode cloud data app and server. |
-| `services` | 3,784 | 224 | opencode.ai site, update, files, legacy and data services. |
-| `sdks` | 15 | 15 | VS Code extension and others. |
-| `salesforce` | 13 | 0 | Salesforce integration. |
-| `nix`, `flake.nix`, `flake.lock` | 8 | 19 | Nix packaging. |
-| `install` | 1 | 4 | opencode's installer. Ours is `cavcode/install/`. |
-| `README.*.md` (21 translations) | 21 | — | Upstream marketing. Our README replaces them. |
+| Path                                                                                      | Files at v2.6.4 | Upstream commits, last month | Why it goes                                                                                    |
+| ----------------------------------------------------------------------------------------- | --------------- | ---------------------------- | ---------------------------------------------------------------------------------------------- |
+| `.github/workflows`                                                                       | 28              | 35                           | Upstream CI, release and bots. They use opencode infra and secrets.                            |
+| `.github/{ISSUE_TEMPLATE,CODEOWNERS,pull_request_template.md,catalog-refresh,nix-hashes}` | few             | —                            | Upstream team process.                                                                         |
+| `packages/desktop`                                                                        | 4,616           | 4,105                        | Rust desktop app and web UI. We build headless (`--skip-web-ui`); the CavChat apps are our UI. |
+| `packages/cli-rs`                                                                         | 2,278           | 276                          | Rust client rewrite, not shipped.                                                              |
+| `packages/ai-rs`                                                                          | 302             | 97                           | Rust port of `@opencode/ai`, crates.io.                                                        |
+| `packages/process-daemon`                                                                 | 64              | 5                            | Rust PTY daemon. The CLI embeds the prebuilt npm `@opencode/pty@0.6.1`.                        |
+| `packages/plugins`                                                                        | 121             | 16                           | Cloudflare, Vercel, S3 and Figma artifact plugins.                                             |
+| `packages/data`                                                                           | 221             | 60                           | opencode cloud data app and server.                                                            |
+| `services`                                                                                | 3,784           | 224                          | opencode.ai site, update, files, legacy and data services.                                     |
+| `sdks`                                                                                    | 15              | 15                           | VS Code extension and others.                                                                  |
+| `salesforce`                                                                              | 13              | 0                            | Salesforce integration.                                                                        |
+| `nix`, `flake.nix`, `flake.lock`                                                          | 8               | 19                           | Nix packaging.                                                                                 |
+| `install`                                                                                 | 1               | 4                            | opencode's installer. Ours is `cavcode/install/`.                                              |
+| `README.*.md` (21 translations)                                                           | 21              | —                            | Upstream marketing. Our README replaces them.                                                  |
 
 Kept on purpose:
+
 - `.github/TEAM_MEMBERS`, which `packages/script/src/index.ts:51-56` requires.
 - `.github/release/entitlements/cli.plist`, reused for codesign.
 - `.github/actions`.
 - `specs/`, `patches/`, `script/`, `AGENTS.md`, `CONTRIBUTING.md`, `LICENSE`.
 
 Candidates to check in phase 2, pruned only if the tooling accepts it:
+
 - `packages/sdk` (47 files), `packages/locale` (5) and `packages/nav-menus` (9).
   The CLI does not import them.
 - `turbo.json` names `@opencode/sdk#verify:package`. Root `script/pack.ts`
   packs `sdk`, but we never run it.
 
 How the build changes:
+
 - Workspace globs that now match nothing (`services/*`, `packages/data/*`,
   `packages/plugins/*`) stay as they are. Bun 1.4.4 accepts an empty glob:
   tested in scratch with a workspace containing `services/*` and no
@@ -257,10 +262,10 @@ sync-upstream.sh [<tag>]        # default: newest vX.Y.Z tag on upstream
 I built a fork state in a scratch worktree: prune plus hooks H1–H8, H10 and
 H12, plus `cavcode/package.json`. Then I merged a newer release into it.
 
-| Fork base → merged tag | Upstream commits | Conflicts | Left for a human |
-|---|---|---|---|
-| v2.6.1 → v2.6.4 | 4 releases | 1,238 (25 content, all version bumps; 1,213 modify/delete in pruned dirs) | 0 |
-| v2.4.5 → v2.6.4 | 6,724 | 1,126 | 0 |
+| Fork base → merged tag | Upstream commits | Conflicts                                                                 | Left for a human |
+| ---------------------- | ---------------- | ------------------------------------------------------------------------- | ---------------- |
+| v2.6.1 → v2.6.4        | 4 releases       | 1,238 (25 content, all version bumps; 1,213 modify/delete in pruned dirs) | 0                |
+| v2.4.5 → v2.6.4        | 6,724            | 1,126                                                                     | 0                |
 
 - In both cases `git diff --cached v2.6.4 -- <not pruned, not cavcode>` was
   exactly the 9 hook files plus README. The hooks had re-applied cleanly onto
@@ -277,14 +282,14 @@ turns it into the real script.
 
 ### 1.7 What a human still resolves
 
-| Case | How often | Effort |
-|---|---|---|
-| A hook's anchor was rewritten upstream, so `apply -3` fails. Most likely in `internal.ts` `list()`, the `Runtime.run` line, `server-process.ts` around line 211, or the build plugin array. | Rare. None in 6.7k commits. | 5–30 min. The hook intent is in 1.3. |
-| New upstream built-in plugin or CLI command | Most minors | Decide: allowlist it or leave it dropped. |
-| A new host in the binary, or new brand literals (ratchets) | Most minors | Review the diff, accept or add a rewrite. |
-| An upstream API change that breaks our plugin, RPC, TUI-plugin or HttpApi usage | Occasionally | Typecheck and our tests point at it. Fix it in `cavcode/`. |
-| A remote route renamed or removed | Rare | Update `remote-api.md` and tell the app. Cross-repo. |
-| A `packageManager` bump | Every few weeks | Install the new Bun (the script tells you how). |
+| Case                                                                                                                                                                                        | How often                   | Effort                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- | ---------------------------------------------------------- |
+| A hook's anchor was rewritten upstream, so `apply -3` fails. Most likely in `internal.ts` `list()`, the `Runtime.run` line, `server-process.ts` around line 211, or the build plugin array. | Rare. None in 6.7k commits. | 5–30 min. The hook intent is in 1.3.                       |
+| New upstream built-in plugin or CLI command                                                                                                                                                 | Most minors                 | Decide: allowlist it or leave it dropped.                  |
+| A new host in the binary, or new brand literals (ratchets)                                                                                                                                  | Most minors                 | Review the diff, accept or add a rewrite.                  |
+| An upstream API change that breaks our plugin, RPC, TUI-plugin or HttpApi usage                                                                                                             | Occasionally                | Typecheck and our tests point at it. Fix it in `cavcode/`. |
+| A remote route renamed or removed                                                                                                                                                           | Rare                        | Update `remote-api.md` and tell the app. Cross-repo.       |
+| A `packageManager` bump                                                                                                                                                                     | Every few weeks             | Install the new Bun (the script tells you how).            |
 
 Expected cost: a routine sync is one command plus about 10–20 minutes of
 review and test time. When a hooked function is restructured, add up to about
@@ -339,32 +344,32 @@ NOTICE                           credit + third-party notices (root, new file; n
 
 ### 2.1 Why each hook can't be an extension point
 
-| Hook | Why no extension point works |
-|---|---|
-| H1 data dirs | `Global` is built before any config or plugin loads. `OPENCODE_CONFIG_DIR` moves config only. Sharing `~/.local/share/opencode` with a real opencode would mix databases, credentials and the service registration. |
-| H2 plugin list | Built-ins are a hardcoded array. Config `plugins: ["-id"]` can remove them, but users can undo that in their own config, and `guarded` IDs (`opencode.provider.opencode`, policy) cannot be removed at all (`internal.ts:309`). Our server plugins also have to be *built in*, because external plugins are denied. |
-| H3 TUI builtins | The same: a hardcoded array. External TUI plugins load from npm or config, which we deny. |
-| H4 logo | `logo.ts` exports constants. There is no theme or plugin slot for the home wordmark. |
-| H5 CLI | `Commands` and `Handlers` are fixed values passed to `Runtime.run`. The updater layer is provided right there. There is no CLI plugin API. |
-| H6 service | The only place that knows the service password and server after start. A server plugin cannot see the password or the listener. |
-| H7 build | The binary name, plugin array and defines are local constants in the script. |
-| H8 retained image | A hardcoded install path, used during Windows upgrades. |
-| H9 CORS | A hardcoded regex. The `cors` option only *adds* origins. |
-| H10–H12 | Package wiring, the git ignore rule, the README. |
+| Hook              | Why no extension point works                                                                                                                                                                                                                                                                                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| H1 data dirs      | `Global` is built before any config or plugin loads. `OPENCODE_CONFIG_DIR` moves config only. Sharing `~/.local/share/opencode` with a real opencode would mix databases, credentials and the service registration.                                                                                                 |
+| H2 plugin list    | Built-ins are a hardcoded array. Config `plugins: ["-id"]` can remove them, but users can undo that in their own config, and `guarded` IDs (`opencode.provider.opencode`, policy) cannot be removed at all (`internal.ts:309`). Our server plugins also have to be _built in_, because external plugins are denied. |
+| H3 TUI builtins   | The same: a hardcoded array. External TUI plugins load from npm or config, which we deny.                                                                                                                                                                                                                           |
+| H4 logo           | `logo.ts` exports constants. There is no theme or plugin slot for the home wordmark.                                                                                                                                                                                                                                |
+| H5 CLI            | `Commands` and `Handlers` are fixed values passed to `Runtime.run`. The updater layer is provided right there. There is no CLI plugin API.                                                                                                                                                                          |
+| H6 service        | The only place that knows the service password and server after start. A server plugin cannot see the password or the listener.                                                                                                                                                                                     |
+| H7 build          | The binary name, plugin array and defines are local constants in the script.                                                                                                                                                                                                                                        |
+| H8 retained image | A hardcoded install path, used during Windows upgrades.                                                                                                                                                                                                                                                             |
+| H9 CORS           | A hardcoded regex. The `cors` option only _adds_ origins.                                                                                                                                                                                                                                                           |
+| H10–H12           | Package wiring, the git ignore rule, the README.                                                                                                                                                                                                                                                                    |
 
 ### 2.2 Extension points used instead of edits
 
-| Need | Mechanism (no upstream diff) |
-|---|---|
-| Lock providers, integrations, websearch, pairing and external plugins | A policy document injected with `config.integration(id, document)`. The same mechanism the Console uses at `core/src/plugin/provider/opencode.ts:335`. Its policies outrank global, project and env config; only managed policies are above it (`core/src/config.ts:366-440`). |
-| Filter what remains | `ctx.provider.transform`, `ctx.model.transform`, `ctx.integration.transform`, `ctx.websearch.transform`, `ctx.skill.transform`. |
-| Rewrite model requests to the live Mesh URL and token | Session hook `http.request` (`plugin/src/effect/session.ts:94-101`; `request` is mutable). |
-| Models download from the TUI and the apps | `ctx.rpc.register` (`plugin/src/effect/rpc.ts`). Served at `POST /api/rpc/{rpcID}/{method}`, with `rpc.*` events on `/api/event`. |
-| TUI features | TUI plugin API (`plugin/src/tui/context.ts`): keymap commands with `slash`, dialogs with actions, slots (`home.footer.status`), toasts, `client`. |
-| Default service port | `ServiceConfig` (`cli/src/services/service-config.ts`). Before the first service start, our CLI hook writes a port distinct from opencode's `0xC0DE`. Proposed: `0xCAFE`, and `0x7CAF` on Windows. |
-| Kill switches | Our CLI hook sets these at import time, before any handler runs: `OPENCODE_DISABLE_MODELS_FETCH=1`, `OPENCODE_DISABLE_FREE_MODELS=1`, `OPENCODE_DISABLE_AUTOUPDATE=1`, `OPENCODE_FLAGS=-machines,-console_watches,-artifacts,-browser_stream_tunnel`. Upstream reads them at call time (`server-process.ts:121`, `core/src/model.ts:150`, `updater.ts:608`). The service process is spawned from the same binary (`cli/src/util/process.ts:5-11`) and runs the same hook. |
-| Default model | The `model` field of our config document is set to `cavs/<id>` from the user's choice. |
-| Bundle-time swaps | Our Bun plugins run **first** in the plugin list (H7). Verified with Bun 1.4.4: with two `onLoad` handlers on the same file, the first registered wins. That lets us replace `core/src/models-dev/bundled.ts` (empty catalog) and `tui/src/parsers-config.ts` (embedded grammars), and apply string rewrites. |
+| Need                                                                  | Mechanism (no upstream diff)                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lock providers, integrations, websearch, pairing and external plugins | A policy document injected with `config.integration(id, document)`. The same mechanism the Console uses at `core/src/plugin/provider/opencode.ts:335`. Its policies outrank global, project and env config; only managed policies are above it (`core/src/config.ts:366-440`).                                                                                                                                                                                            |
+| Filter what remains                                                   | `ctx.provider.transform`, `ctx.model.transform`, `ctx.integration.transform`, `ctx.websearch.transform`, `ctx.skill.transform`.                                                                                                                                                                                                                                                                                                                                           |
+| Rewrite model requests to the live Mesh URL and token                 | Session hook `http.request` (`plugin/src/effect/session.ts:94-101`; `request` is mutable).                                                                                                                                                                                                                                                                                                                                                                                |
+| Models download from the TUI and the apps                             | `ctx.rpc.register` (`plugin/src/effect/rpc.ts`). Served at `POST /api/rpc/{rpcID}/{method}`, with `rpc.*` events on `/api/event`.                                                                                                                                                                                                                                                                                                                                         |
+| TUI features                                                          | TUI plugin API (`plugin/src/tui/context.ts`): keymap commands with `slash`, dialogs with actions, slots (`home.footer.status`), toasts, `client`.                                                                                                                                                                                                                                                                                                                         |
+| Default service port                                                  | `ServiceConfig` (`cli/src/services/service-config.ts`). Before the first service start, our CLI hook writes a port distinct from opencode's `0xC0DE`. Proposed: `0xCAFE`, and `0x7CAF` on Windows.                                                                                                                                                                                                                                                                        |
+| Kill switches                                                         | Our CLI hook sets these at import time, before any handler runs: `OPENCODE_DISABLE_MODELS_FETCH=1`, `OPENCODE_DISABLE_FREE_MODELS=1`, `OPENCODE_DISABLE_AUTOUPDATE=1`, `OPENCODE_FLAGS=-machines,-console_watches,-artifacts,-browser_stream_tunnel`. Upstream reads them at call time (`server-process.ts:121`, `core/src/model.ts:150`, `updater.ts:608`). The service process is spawned from the same binary (`cli/src/util/process.ts:5-11`) and runs the same hook. |
+| Default model                                                         | The `model` field of our config document is set to `cavs/<id>` from the user's choice.                                                                                                                                                                                                                                                                                                                                                                                    |
+| Bundle-time swaps                                                     | Our Bun plugins run **first** in the plugin list (H7). Verified with Bun 1.4.4: with two `onLoad` handlers on the same file, the first registered wins. That lets us replace `core/src/models-dev/bundled.ts` (empty catalog) and `tui/src/parsers-config.ts` (embedded grammars), and apply string rewrites.                                                                                                                                                             |
 
 ### 2.3 Bundle-time rewrites (brand and URLs)
 
@@ -403,18 +408,18 @@ Editing them in source would add about 60 conflict-prone files. Instead:
 `CavcodePlugins.pre/post` keep the upstream entries whose `id` is in the
 allowlist, in upstream order, and append ours. **Unknown IDs are dropped.**
 
-| Upstream built-ins (`internal.ts:226-305`) | Decision |
-|---|---|
-| `ModelsDevPlugin` | **drop**. Every models.dev provider and integration, plus env-var auto-connect. |
-| `...ProviderPlugins` (`core/src/plugin/provider.ts:41-79`, about 37 entries: Zen/Console `opencode`, ChatGPT, Copilot, GitLab, Google, xAI, Poe, Azure, Bedrock, Cloudflare, OpenRouter, Ollama, LM Studio, vLLM, claude-agent…) | **drop all**. `cavs` replaces them. |
-| `...WebSearchPlugins` (Exa, Firecrawl, Parallel, Tavily, TinyFish, Perplexity) | **drop**. |
-| `ConfigProviderPlugin`, `GatewayDiscoveryPlugin`, `DynamicProviderPlugin` (post) | **drop**. They are user-configured providers, gateways, and runtime npm SDK installs. |
-| `WebSearchTool`, `ConfigObservers.websearch` | **drop**. There is no provider behind them. |
-| `ImageGenerateTool`, `VideoGenerateTool` | **drop**. They need cloud providers. |
-| `MachineTools` | **drop**. iroh machines; the flag is off anyway. |
-| `BrowserPlugin` | keep only if it works headless. Verify in phase 2. Otherwise drop. |
-| Everything else: tools (read, write, edit, patch, glob, grep, shell, todo, question, subagent, skill, webfetch, wait, cancel, classify, env-secret, MCP tools, cross-session, artifact and automation tools), agents, plan, commands, goal, skills, VCS, config observers, identity, MCP, policy (`ConfigPolicyPlugin`, must stay), warming | **keep**. |
-| Ours | `cavcode.provider.cavs`, `cavcode.account` (CavChat integration and policy document), `cavcode.models` (RPC), `cavcode.skills` |
+| Upstream built-ins (`internal.ts:226-305`)                                                                                                                                                                                                                                                                                                  | Decision                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `ModelsDevPlugin`                                                                                                                                                                                                                                                                                                                           | **drop**. Every models.dev provider and integration, plus env-var auto-connect.                                                |
+| `...ProviderPlugins` (`core/src/plugin/provider.ts:41-79`, about 37 entries: Zen/Console `opencode`, ChatGPT, Copilot, GitLab, Google, xAI, Poe, Azure, Bedrock, Cloudflare, OpenRouter, Ollama, LM Studio, vLLM, claude-agent…)                                                                                                            | **drop all**. `cavs` replaces them.                                                                                            |
+| `...WebSearchPlugins` (Exa, Firecrawl, Parallel, Tavily, TinyFish, Perplexity)                                                                                                                                                                                                                                                              | **drop**.                                                                                                                      |
+| `ConfigProviderPlugin`, `GatewayDiscoveryPlugin`, `DynamicProviderPlugin` (post)                                                                                                                                                                                                                                                            | **drop**. They are user-configured providers, gateways, and runtime npm SDK installs.                                          |
+| `WebSearchTool`, `ConfigObservers.websearch`                                                                                                                                                                                                                                                                                                | **drop**. There is no provider behind them.                                                                                    |
+| `ImageGenerateTool`, `VideoGenerateTool`                                                                                                                                                                                                                                                                                                    | **drop**. They need cloud providers.                                                                                           |
+| `MachineTools`                                                                                                                                                                                                                                                                                                                              | **drop**. iroh machines; the flag is off anyway.                                                                               |
+| `BrowserPlugin`                                                                                                                                                                                                                                                                                                                             | keep only if it works headless. Verify in phase 2. Otherwise drop.                                                             |
+| Everything else: tools (read, write, edit, patch, glob, grep, shell, todo, question, subagent, skill, webfetch, wait, cancel, classify, env-secret, MCP tools, cross-session, artifact and automation tools), agents, plan, commands, goal, skills, VCS, config observers, identity, MCP, policy (`ConfigPolicyPlugin`, must stay), warming | **keep**.                                                                                                                      |
+| Ours                                                                                                                                                                                                                                                                                                                                        | `cavcode.provider.cavs`, `cavcode.account` (CavChat integration and policy document), `cavcode.models` (RPC), `cavcode.skills` |
 
 `guarded` (`internal.ts:309`) still names `OpencodePlugin.id`. Since that plugin
 is no longer in the list, the entry has no effect.
@@ -422,6 +427,7 @@ is no longer in the list, the entry has no effect.
 ### 3.2 Policy document (from `cavcode.account`, always injected)
 
 Within one document the later statement wins:
+
 - deny `provider.use *`, then allow `provider.use cavs`
 - deny `integration.connect *` and `integration.use *`, then allow `cavchat`
 - deny `websearch.use *`
@@ -443,7 +449,7 @@ but with a dynamic endpoint:
 - **Settings.** `baseURL` = the live Mesh URL + `/v1` and `apiKey` = the Mesh
   token. Compatibility: `reasoningField: "reasoning_content"` (contract §1),
   `maxTokensField: "max_tokens"`.
-- **Models.** Only *installed* models, from `GET /v1/models`, merged with
+- **Models.** Only _installed_ models, from `GET /v1/models`, merged with
   catalog metadata: `context_length` → `limit.context`; `capabilities` →
   `tools`, image input and reasoning; `name`; cost 0.
   - Refreshed after a pull or delete, on a Mesh restart (state file watch),
@@ -508,51 +514,51 @@ but with a dynamic endpoint:
 4. **`hosts.lock`.** `strings` over the binary, keeping URL hosts. Some
    upstream code stays bundled but unreachable, for example the
    `opencode.ai/inference` strings in `ai/src/providers/opencode.ts`. So this
-   is a reviewed baseline that fails on any *new* host, not a proof of
+   is a reviewed baseline that fails on any _new_ host, not a proof of
    absence. The runtime tests (2 and 3) are the proof.
 
 ---
 
 ## 4. Integrations: remove, keep or gate
 
-| # | Integration (upstream location) | Default upstream | Decision | How |
-|---|---|---|---|---|
-| 1 | models.dev catalog fetch, every 5 min (`core/src/models-dev.ts:917`) | on | **remove** | env kill switch + drop `ModelsDevPlugin` + empty bundled catalog (override) |
-| 2 | OpenCode Zen free models (`core/src/plugin/provider/opencode.ts:498-509`) | on, first prompt goes to opencode.ai | **remove** | provider plugins dropped + env + policy |
-| 3 | OpenCode Console (device login, remote config, skills, usage, artifacts, watches) | after login | **remove** | dropped with the provider plugins; flags off |
-| 4 | Update check (`cli/src/services/updater.ts:321-324,542`) | on (TUI, every 10 min) | **replace** | our `Updater.Service` (H5) |
-| 5 | Tree-sitter grammars from GitHub (`tui/src/parsers-config.ts`, 91 URLs) | on (first code block per language) | **replace** | build override: download once at build time (cached, sha-pinned), embed as file assets; fallback: host on our R2 |
-| 6 | Env-var auto-connect of catalog providers (`core/src/integration.ts:456-459`) | on if the env var is set | **remove** | gone with models.dev; policy |
-| 7 | OAuth/subscription providers (ChatGPT, Copilot, GitLab, Google, xAI, Poe, DigitalOcean, Snowflake, LiteLLM) | user action | **remove** | provider plugins dropped |
-| 7b | API-key providers and gateways (Azure, Bedrock, Vertex, Cloudflare, OpenRouter, …) | when configured | **remove** | same + policy |
-| 7c | `@opencode/ai` vendor protocols | unreachable | **keep code** | it is a library; removing it would hurt merges |
-| 8 | Claude Agent provider (local `claude` binary) | if installed and connected | **remove** | dropped |
-| 9 | Web search providers | on first use | **remove** | plugins and tool dropped; policy |
-| 10 | webfetch tool | permission-gated | **keep** | core coding feature; UA rebranded |
-| 11 | npm registry: plugins, runtime provider SDKs | config | **remove** plugins and SDK installs | `plugin.use` deny; `DynamicProviderPlugin` dropped |
-| 11b | npm: formatter auto-install (prettier, oxfmt, biome, `core/src/formatter/builtins.ts:78-113`) | when the project depends on them | **keep (v0.1)** | the user's own toolchain; see open question 7 |
-| 12 | ripgrep download from GitHub | dev builds only | keep | release binaries embed rg |
-| 13 | LSP servers | not in v2.6.4 | — | re-check on syncs (plugin/command ratchets) |
-| 14 | MCP OAuth CIMD `opencode.ai/oauth/opencode/client.json` | when adding an OAuth MCP server | **replace** | rewrite to our hosted `client.json` |
-| 15 | MCP Code Mode defaults (PostHog, executor.sh) | only if configured | keep | harmless |
-| 16 | OpenTunnel remote access (`cli/src/services/remote-tunnel.ts`, `server-process.ts:212-231`) | user action | **remove** | `pair` and `service set remote` commands dropped; `experimental.server.pair` deny |
-| 16b | QR pairing (`/api/pair`, `/auth/connect/:code`) | user action | **gate** | policy deny; our account-linked remote replaces it |
-| 17 | Push notifications to a registered relay | only after an app registers | keep (unused) | phase 2+: could carry "permission needed" pushes for our apps |
-| 18 | iroh machines (n0 relays) | flag off in releases | **remove** | flag forced off; `MachineTools` and `machine` command dropped |
-| 19 | CORS trust `https://*.opencode.ai` | always | **replace** | H9 |
-| 20 | Local runtimes (Ollama, LM Studio, vLLM polling of loopback) | on (loopback) | **remove** | dropped (`cavs` is our only local runtime) |
-| 21 | Generic OIDC identity | config | keep code, deny | not used; integration policy |
-| 22 | `/.well-known/opencode` origins | user action | **remove** | `auth` command dropped; integration deny |
-| 23 | Remote instructions, skills, references (git clone from github.com) | config or user action | keep | user-driven project features |
-| 24 | Report skill and crash link to `anomalyco/opencode` issues | agent or user action | **replace** | skill transform removes `report`; crash link rewritten |
-| 25 | `opencode` docs skill (opencode.ai/docs) | agent action | **replace** | our `cavcode` docs skill (credits opencode) |
-| 26 | Doc links, `$schema` URLs, theme schema URLs | no traffic | keep | `$schema` keeps working |
-| 27 | Integration pickers' "Popular" lists | UI | n/a | only `cavchat` remains in the lists |
-| 28 | Telemetry (OTLP only if the env var is set) | off | keep | opt-in only |
-| 29 | Artifact plugins (`packages/plugins/*`) | never bundled | **prune** | — |
-| 30 | Voice, image and video generation | needs cloud providers | **remove** | tools dropped; voice needs a provider |
-| 31 | ACP (editor agent protocol over stdio) | local | keep | no network |
-| 32 | Browser plugin | local desktop | phase 2 check | see 3.1 |
+| #   | Integration (upstream location)                                                                             | Default upstream                     | Decision                            | How                                                                                                              |
+| --- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------ | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| 1   | models.dev catalog fetch, every 5 min (`core/src/models-dev.ts:917`)                                        | on                                   | **remove**                          | env kill switch + drop `ModelsDevPlugin` + empty bundled catalog (override)                                      |
+| 2   | OpenCode Zen free models (`core/src/plugin/provider/opencode.ts:498-509`)                                   | on, first prompt goes to opencode.ai | **remove**                          | provider plugins dropped + env + policy                                                                          |
+| 3   | OpenCode Console (device login, remote config, skills, usage, artifacts, watches)                           | after login                          | **remove**                          | dropped with the provider plugins; flags off                                                                     |
+| 4   | Update check (`cli/src/services/updater.ts:321-324,542`)                                                    | on (TUI, every 10 min)               | **replace**                         | our `Updater.Service` (H5)                                                                                       |
+| 5   | Tree-sitter grammars from GitHub (`tui/src/parsers-config.ts`, 91 URLs)                                     | on (first code block per language)   | **replace**                         | build override: download once at build time (cached, sha-pinned), embed as file assets; fallback: host on our R2 |
+| 6   | Env-var auto-connect of catalog providers (`core/src/integration.ts:456-459`)                               | on if the env var is set             | **remove**                          | gone with models.dev; policy                                                                                     |
+| 7   | OAuth/subscription providers (ChatGPT, Copilot, GitLab, Google, xAI, Poe, DigitalOcean, Snowflake, LiteLLM) | user action                          | **remove**                          | provider plugins dropped                                                                                         |
+| 7b  | API-key providers and gateways (Azure, Bedrock, Vertex, Cloudflare, OpenRouter, …)                          | when configured                      | **remove**                          | same + policy                                                                                                    |
+| 7c  | `@opencode/ai` vendor protocols                                                                             | unreachable                          | **keep code**                       | it is a library; removing it would hurt merges                                                                   |
+| 8   | Claude Agent provider (local `claude` binary)                                                               | if installed and connected           | **remove**                          | dropped                                                                                                          |
+| 9   | Web search providers                                                                                        | on first use                         | **remove**                          | plugins and tool dropped; policy                                                                                 |
+| 10  | webfetch tool                                                                                               | permission-gated                     | **keep**                            | core coding feature; UA rebranded                                                                                |
+| 11  | npm registry: plugins, runtime provider SDKs                                                                | config                               | **remove** plugins and SDK installs | `plugin.use` deny; `DynamicProviderPlugin` dropped                                                               |
+| 11b | npm: formatter auto-install (prettier, oxfmt, biome, `core/src/formatter/builtins.ts:78-113`)               | when the project depends on them     | **keep (v0.1)**                     | the user's own toolchain; see open question 7                                                                    |
+| 12  | ripgrep download from GitHub                                                                                | dev builds only                      | keep                                | release binaries embed rg                                                                                        |
+| 13  | LSP servers                                                                                                 | not in v2.6.4                        | —                                   | re-check on syncs (plugin/command ratchets)                                                                      |
+| 14  | MCP OAuth CIMD `opencode.ai/oauth/opencode/client.json`                                                     | when adding an OAuth MCP server      | **replace**                         | rewrite to our hosted `client.json`                                                                              |
+| 15  | MCP Code Mode defaults (PostHog, executor.sh)                                                               | only if configured                   | keep                                | harmless                                                                                                         |
+| 16  | OpenTunnel remote access (`cli/src/services/remote-tunnel.ts`, `server-process.ts:212-231`)                 | user action                          | **remove**                          | `pair` and `service set remote` commands dropped; `experimental.server.pair` deny                                |
+| 16b | QR pairing (`/api/pair`, `/auth/connect/:code`)                                                             | user action                          | **gate**                            | policy deny; our account-linked remote replaces it                                                               |
+| 17  | Push notifications to a registered relay                                                                    | only after an app registers          | keep (unused)                       | phase 2+: could carry "permission needed" pushes for our apps                                                    |
+| 18  | iroh machines (n0 relays)                                                                                   | flag off in releases                 | **remove**                          | flag forced off; `MachineTools` and `machine` command dropped                                                    |
+| 19  | CORS trust `https://*.opencode.ai`                                                                          | always                               | **replace**                         | H9                                                                                                               |
+| 20  | Local runtimes (Ollama, LM Studio, vLLM polling of loopback)                                                | on (loopback)                        | **remove**                          | dropped (`cavs` is our only local runtime)                                                                       |
+| 21  | Generic OIDC identity                                                                                       | config                               | keep code, deny                     | not used; integration policy                                                                                     |
+| 22  | `/.well-known/opencode` origins                                                                             | user action                          | **remove**                          | `auth` command dropped; integration deny                                                                         |
+| 23  | Remote instructions, skills, references (git clone from github.com)                                         | config or user action                | keep                                | user-driven project features                                                                                     |
+| 24  | Report skill and crash link to `anomalyco/opencode` issues                                                  | agent or user action                 | **replace**                         | skill transform removes `report`; crash link rewritten                                                           |
+| 25  | `opencode` docs skill (opencode.ai/docs)                                                                    | agent action                         | **replace**                         | our `cavcode` docs skill (credits opencode)                                                                      |
+| 26  | Doc links, `$schema` URLs, theme schema URLs                                                                | no traffic                           | keep                                | `$schema` keeps working                                                                                          |
+| 27  | Integration pickers' "Popular" lists                                                                        | UI                                   | n/a                                 | only `cavchat` remains in the lists                                                                              |
+| 28  | Telemetry (OTLP only if the env var is set)                                                                 | off                                  | keep                                | opt-in only                                                                                                      |
+| 29  | Artifact plugins (`packages/plugins/*`)                                                                     | never bundled                        | **prune**                           | —                                                                                                                |
+| 30  | Voice, image and video generation                                                                           | needs cloud providers                | **remove**                          | tools dropped; voice needs a provider                                                                            |
+| 31  | ACP (editor agent protocol over stdio)                                                                      | local                                | keep                                | no network                                                                                                       |
+| 32  | Browser plugin                                                                                              | local desktop                        | phase 2 check                       | see 3.1                                                                                                          |
 
 **CLI commands** (allowlist in `CavcodeCli.commands`; unknown new upstream
 commands are dropped and reported):
@@ -564,6 +570,7 @@ commands are dropped and reported):
 - Drop: `auth`, upstream `login`, `plugin`, `machine`, `pair`.
 
 **TUI slash commands**:
+
 - Upstream `/models` (`app.tsx:962`) stays as the picker. It now lists only
   installed `cavs` models.
 - `/connect` (`app.tsx:1077`, aliases login and auth) shows only "CavChat".
@@ -577,24 +584,24 @@ commands are dropped and reported):
 
 ## 5. Branding
 
-| Item | Value | Where |
-|---|---|---|
-| Binary | `cavcode` (`cavcode.exe`) | H7 `CavcodeBuild.binary`; root command name via the `OPENCODE_CLI_NAME` define |
-| Data dirs | `~/.local/share/cavcode`, `~/.config/cavcode`, `~/.cache/cavcode`, `~/.local/state/cavcode` (XDG; `%APPDATA%`-style on Windows, as upstream) | H1 |
-| Database | `<data>/opencode.db` (internal name kept) | — |
-| Service | own `service.json` in our state dir; own default port (0xCAFE, 0x7CAF on Windows) | ServiceConfig |
-| Version | `OPENCODE_VERSION` = CavCode version (`0.1.0`), so the service version check and user agent stay consistent. `CAVCODE_OPENCODE_VERSION` comes from `cavcode/UPSTREAM`. `--version` prints `0.1.0 (opencode 2.6.4)` | H5 `CavcodeCli.version`, H7 define |
-| Channel | `OPENCODE_CHANNEL=latest` (release flags off) | release script |
-| Logo and name | CavCode wordmark; terminal title, help and dialogs via rewrites | H4, 2.3 |
-| Agent identity | system prompts say CavCode (rewrites on prompt `.txt` files) | 2.3 |
-| Our env vars | `CAVCODE_API_URL` (dev/staging cloud), `CAVCODE_MESH_BIN`, `CAVCODE_MESH_URL`, `CAVCODE_MESH_TOKEN`, `CAVCODE_MODELS_DIR`, `CAVCODE_REMOTE=0` (force off) | `cavcode/src` |
-| Upstream env vars | `OPENCODE_*` keep working and are documented as advanced | — |
-| Our settings | `~/.config/cavcode/cavcode.json`: `{ model, remote: {enabled, name}, models_dir }`. Kept apart from the opencode config schema, so it never collides with it | `cavcode/src` |
-| Project files | read as upstream: `opencode.json[c]`, `.opencode/`, `AGENTS.md` (and `.claude`/`.agents` compatibility). A project works with both tools | — |
-| System and MDM config | upstream locations (`/etc/opencode`, `ai.opencode.managed`, …) still apply. An admin's opencode policies also bind CavCode. Accepted | — |
-| LICENSE | upstream MIT file **unchanged** | — |
-| NOTICE (new, root) | "CavCode is based on opencode (https://opencode.ai, https://github.com/anomalyco/opencode), Copyright (c) 2025 opencode, MIT License", plus the third-party notices of bundled npm packages (generated from the build metafile) and of `cavs-mesh` | `cavcode/script/notice.ts` |
-| README | what CavCode is, install, "Built on opencode" credit with links | H12 |
+| Item                  | Value                                                                                                                                                                                                                                              | Where                                                                          |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Binary                | `cavcode` (`cavcode.exe`)                                                                                                                                                                                                                          | H7 `CavcodeBuild.binary`; root command name via the `OPENCODE_CLI_NAME` define |
+| Data dirs             | `~/.local/share/cavcode`, `~/.config/cavcode`, `~/.cache/cavcode`, `~/.local/state/cavcode` (XDG; `%APPDATA%`-style on Windows, as upstream)                                                                                                       | H1                                                                             |
+| Database              | `<data>/opencode.db` (internal name kept)                                                                                                                                                                                                          | —                                                                              |
+| Service               | own `service.json` in our state dir; own default port (0xCAFE, 0x7CAF on Windows)                                                                                                                                                                  | ServiceConfig                                                                  |
+| Version               | `OPENCODE_VERSION` = CavCode version (`0.1.0`), so the service version check and user agent stay consistent. `CAVCODE_OPENCODE_VERSION` comes from `cavcode/UPSTREAM`. `--version` prints `0.1.0 (opencode 2.6.4)`                                 | H5 `CavcodeCli.version`, H7 define                                             |
+| Channel               | `OPENCODE_CHANNEL=latest` (release flags off)                                                                                                                                                                                                      | release script                                                                 |
+| Logo and name         | CavCode wordmark; terminal title, help and dialogs via rewrites                                                                                                                                                                                    | H4, 2.3                                                                        |
+| Agent identity        | system prompts say CavCode (rewrites on prompt `.txt` files)                                                                                                                                                                                       | 2.3                                                                            |
+| Our env vars          | `CAVCODE_API_URL` (dev/staging cloud), `CAVCODE_MESH_BIN`, `CAVCODE_MESH_URL`, `CAVCODE_MESH_TOKEN`, `CAVCODE_MODELS_DIR`, `CAVCODE_REMOTE=0` (force off)                                                                                          | `cavcode/src`                                                                  |
+| Upstream env vars     | `OPENCODE_*` keep working and are documented as advanced                                                                                                                                                                                           | —                                                                              |
+| Our settings          | `~/.config/cavcode/cavcode.json`: `{ model, remote: {enabled, name}, models_dir }`. Kept apart from the opencode config schema, so it never collides with it                                                                                       | `cavcode/src`                                                                  |
+| Project files         | read as upstream: `opencode.json[c]`, `.opencode/`, `AGENTS.md` (and `.claude`/`.agents` compatibility). A project works with both tools                                                                                                           | —                                                                              |
+| System and MDM config | upstream locations (`/etc/opencode`, `ai.opencode.managed`, …) still apply. An admin's opencode policies also bind CavCode. Accepted                                                                                                               | —                                                                              |
+| LICENSE               | upstream MIT file **unchanged**                                                                                                                                                                                                                    | —                                                                              |
+| NOTICE (new, root)    | "CavCode is based on opencode (https://opencode.ai, https://github.com/anomalyco/opencode), Copyright (c) 2025 opencode, MIT License", plus the third-party notices of bundled npm packages (generated from the build metafile) and of `cavs-mesh` | `cavcode/script/notice.ts`                                                     |
+| README                | what CavCode is, install, "Built on opencode" credit with links                                                                                                                                                                                    | H12                                                                            |
 
 ---
 
@@ -672,14 +679,14 @@ commands are dropped and reported):
   - After that, local work never needs the network. Offline, refresh failures
     are ignored (remote is off until the network returns), and an expired
     token does not block prompts.
-  - Only an *online* revocation signs the user out.
+  - Only an _online_ revocation signs the user out.
 
 ---
 
 ## 8. Remote sessions
 
 - **Host location.** The managed background service, `cavcode serve
-  --service`.
+--service`.
   - The TUI starts it on demand and every TUI shares it. It keeps running
     after the TUI exits, until `cavcode service stop` or reboot.
   - So remote works while the service runs. Starting it at login (launchd or
@@ -718,6 +725,7 @@ commands are dropped and reported):
 
   Not allowed: shell, PTY, file writes, config, credentials, integrations,
   pairing, RPC. See `remote-api.md`.
+
 - **Controls.**
   - `cavcode remote on|off|status`, persisted in
     `~/.config/cavcode/cavcode.json` (`remote.enabled`, default `false`).
@@ -755,6 +763,7 @@ commands are dropped and reported):
 ```
 
 `bun cavcode/script/bump-mesh.ts <commit>`:
+
 - Reads `/Volumes/Data/cavcode-dist/mesh/<commit>/<target>/cavs-mesh[.exe]`.
   That directory does not exist yet; the Mesh agent produces it.
 - Hashes each binary.
@@ -784,6 +793,7 @@ The release reads only `mesh.json` and refuses mismatched hashes.
    - **x64 uses the `-baseline` Bun build** so CPUs without AVX2 still run.
      Upstream Desktop and Docker do the same.
    - Linux is glibc only (no musl) in v0.1.
+
 3. **Sign.** darwin: `codesign --force --sign - --options runtime --entitlements .github/release/entitlements/cli.plist` (ad-hoc) on both `cavcode` and
    `cavs-mesh`. Developer ID and notarization are open question 4. Windows is
    unsigned in v0.1.
@@ -842,18 +852,19 @@ Implements upstream's `Updater.Interface` (`cli/src/services/updater.ts:111-125`
 
 ### 10.1 Effort (phase 2, this repository only)
 
-| Work | Estimate |
-|---|---|
-| Repo, prune, hooks, sync script + checks, NOTICE/README | 1 day |
-| `cavs` provider, Mesh ensure, `models` CLI, `/download`, first run | 2 days |
-| Account (integration, refresh, heartbeat, login/logout/whoami, TUI) | 1 day |
-| Remote host (relay, crypto, tunnel, allowlist, fragmentation, controls) + test client | 2 days |
-| Branding (rewrites engine + lock, logo, version) | 0.5–1 day |
-| Updater, install scripts, release script, 5-target build, signing, platform smoke | 2 days |
-| Leak proofs (lock, egress, Docker sinkhole, hosts ratchet) | 1 day |
-| **Total** | **about 9.5–10 days of agent work** |
+| Work                                                                                  | Estimate                            |
+| ------------------------------------------------------------------------------------- | ----------------------------------- |
+| Repo, prune, hooks, sync script + checks, NOTICE/README                               | 1 day                               |
+| `cavs` provider, Mesh ensure, `models` CLI, `/download`, first run                    | 2 days                              |
+| Account (integration, refresh, heartbeat, login/logout/whoami, TUI)                   | 1 day                               |
+| Remote host (relay, crypto, tunnel, allowlist, fragmentation, controls) + test client | 2 days                              |
+| Branding (rewrites engine + lock, logo, version)                                      | 0.5–1 day                           |
+| Updater, install scripts, release script, 5-target build, signing, platform smoke     | 2 days                              |
+| Leak proofs (lock, egress, Docker sinkhole, hosts ratchet)                            | 1 day                               |
+| **Total**                                                                             | **about 9.5–10 days of agent work** |
 
 These depend on pieces outside this repo:
+
 - `cavs-mesh serve` with the routes in contract §1;
 - the hub's `cavcode/catalog.json` and signed models;
 - in cavchat-cloud: product `cavcode`, client `cli`, the relay and the
@@ -882,6 +893,7 @@ These depend on pieces outside this repo:
   - The build script's plugin array.
 
   The checks in 1.5 catch each of these before the merge lands.
+
 - **Cross-compilation.** OpenTUI, fff and pty native libraries per target,
   built from macOS. Upstream does the same from Linux, but our exact path is
   unverified until phase 2 runs all 5 targets.
@@ -900,13 +912,13 @@ These depend on pieces outside this repo:
 
 ### 10.3 What to test on each platform
 
-| Platform | Where | What |
-|---|---|---|
-| macOS arm64 | this Mac | everything: install, sign-in, first run, pull, prompts with tools, `/download`, remote with the app (desktop and phone), revoke from the account page, upgrade, uninstall |
-| macOS x64 | this Mac under Rosetta | install, `--version`, `models list`, pull a tiny model, `run` (Mesh speed not judged) |
-| Linux x64 | Docker amd64 (QEMU) | install.sh, `--version`, `models list`, egress DNS-sinkhole test, `run` with a tiny model |
-| Linux arm64 | Docker arm64 (native) | the same as Linux x64 |
-| Windows x64 | the Windows laptop (SSH) | install.ps1, PATH, `--version`, pull, `run`, background service start and stop, upgrade with running binaries, uninstall |
+| Platform    | Where                    | What                                                                                                                                                                      |
+| ----------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS arm64 | this Mac                 | everything: install, sign-in, first run, pull, prompts with tools, `/download`, remote with the app (desktop and phone), revoke from the account page, upgrade, uninstall |
+| macOS x64   | this Mac under Rosetta   | install, `--version`, `models list`, pull a tiny model, `run` (Mesh speed not judged)                                                                                     |
+| Linux x64   | Docker amd64 (QEMU)      | install.sh, `--version`, `models list`, egress DNS-sinkhole test, `run` with a tiny model                                                                                 |
+| Linux arm64 | Docker arm64 (native)    | the same as Linux x64                                                                                                                                                     |
+| Windows x64 | the Windows laptop (SSH) | install.ps1, PATH, `--version`, pull, `run`, background service start and stop, upgrade with running binaries, uninstall                                                  |
 
 ---
 
@@ -948,32 +960,32 @@ These depend on pieces outside this repo:
 
 Commits on `upstream/dev` in the 2 months and the 1 month before 2026-12-18.
 
-| File | 2 mo | 1 mo |
-|---|---|---|
-| `packages/util/src/global.ts` | 0 | 0 |
-| `packages/tui/src/logo.ts` | 0 | 0 |
-| `packages/cli/src/services/retained-image.ts` | 0 | 0 |
-| `packages/server/src/cors.ts` | 0 | 0 |
-| `packages/cli/src/version.ts` | 0 | 0 |
-| `packages/tui/src/parsers-config.ts` | 1 | — |
-| `packages/tui/src/plugin/builtins.ts` | 2 | 0 |
-| `packages/cli/src/services/updater.ts` | 2 | 0 |
-| `packages/core/src/config/discovery.ts` | 6 | 5 |
-| `packages/cli/src/index.ts` | 9 | 5 |
-| `packages/schema/src/config/flag.ts` | 10 | 3 |
-| `packages/cli/src/server-process.ts` | 12 | 7 |
-| `packages/cli/src/commands/commands.ts` | 12 | 7 |
-| `packages/core/src/plugin/provider.ts` | 13 | 9 |
-| `packages/cli/script/build.ts` | 14 | 5 |
-| `packages/tui/src/component/dialog-model.tsx` | 16 | 10 |
-| `packages/server/src/process.ts` | 18 | 10 |
-| `packages/tui/src/app.tsx` | 23 | — |
-| `packages/core/src/mcp/oauth.ts` | 25 | — |
-| `packages/cli/package.json` | 45 | 16 |
-| `packages/core/src/models-dev.ts` | 49 | 35 |
-| `packages/core/src/plugin/internal.ts` | 51 | 27 |
-| `package.json` (root) | 122 | 27 |
-| `bun.lock` | 246 | 70 |
+| File                                          | 2 mo | 1 mo |
+| --------------------------------------------- | ---- | ---- |
+| `packages/util/src/global.ts`                 | 0    | 0    |
+| `packages/tui/src/logo.ts`                    | 0    | 0    |
+| `packages/cli/src/services/retained-image.ts` | 0    | 0    |
+| `packages/server/src/cors.ts`                 | 0    | 0    |
+| `packages/cli/src/version.ts`                 | 0    | 0    |
+| `packages/tui/src/parsers-config.ts`          | 1    | —    |
+| `packages/tui/src/plugin/builtins.ts`         | 2    | 0    |
+| `packages/cli/src/services/updater.ts`        | 2    | 0    |
+| `packages/core/src/config/discovery.ts`       | 6    | 5    |
+| `packages/cli/src/index.ts`                   | 9    | 5    |
+| `packages/schema/src/config/flag.ts`          | 10   | 3    |
+| `packages/cli/src/server-process.ts`          | 12   | 7    |
+| `packages/cli/src/commands/commands.ts`       | 12   | 7    |
+| `packages/core/src/plugin/provider.ts`        | 13   | 9    |
+| `packages/cli/script/build.ts`                | 14   | 5    |
+| `packages/tui/src/component/dialog-model.tsx` | 16   | 10   |
+| `packages/server/src/process.ts`              | 18   | 10   |
+| `packages/tui/src/app.tsx`                    | 23   | —    |
+| `packages/core/src/mcp/oauth.ts`              | 25   | —    |
+| `packages/cli/package.json`                   | 45   | 16   |
+| `packages/core/src/models-dev.ts`             | 49   | 35   |
+| `packages/core/src/plugin/internal.ts`        | 51   | 27   |
+| `package.json` (root)                         | 122  | 27   |
+| `bun.lock`                                    | 246  | 70   |
 
 The files with the most churn (`models-dev.ts`, `app.tsx`, `dialog-model.tsx`,
 `provider.ts`, `oauth.ts`) are deliberately **not** hooked. We change their

@@ -7,5 +7,7 @@ export const CavcodeBuild = {
   define: {
     OPENCODE_CLI_NAME: "'cavcode'",
     CAVCODE_BUILD: "true",
+    // A built binary is always locked: the upstream-test escape hatch compiles away.
+    "process.env.CAVCODE_LOCK": "'on'",
   } as Record<string, string>,
 }

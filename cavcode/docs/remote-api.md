@@ -9,7 +9,7 @@ relay.
 
 - The relay, the key exchange and the encryption are defined in
   `cavchat-cloud/docs/CAVCODE.md` §4, called "the contract" below.
-- This document defines what travels *inside* the encrypted channel:
+- This document defines what travels _inside_ the encrypted channel:
   1. the tunnel messages,
   2. the routes the host answers,
   3. their payloads,
@@ -32,6 +32,7 @@ host ◀──wss── relay /v1/remote/host                    (register / ope
 ```
 
 **What the host does:**
+
 - It runs inside the CavCode background service, the process the TUI
   starts and shares.
 - The user turns it on with `/remote` in the TUI or `cavcode remote on`.
@@ -39,10 +40,12 @@ host ◀──wss── relay /v1/remote/host                    (register / ope
   connected.
 
 **What the client never sees or sends:**
+
 - the host's server password, and
 - any `Authorization` header for the API.
 
 **How sessions are scoped:**
+
 - One host serves every project on that machine.
 - Sessions belong to projects (directories).
 
@@ -76,6 +79,14 @@ Keys and payloads on the relay are **unpadded base64url**.
    the host left, `4408` no `hello` within 10 s / silent / too slow to receive, `4410` the host closed the channel,
    `1001` the relay restarts (reconnect), `1009` a message over 1 MiB.
 
+7. **Key fingerprint.** `cavcode remote status` and the CavCode interface show the host key's fingerprint. Show the same
+   one next to the host, so the user can compare them:
+   ```
+   fingerprint = uppercase hex of SHA-256(host_pub)[0..8], in groups of 4 joined by "-"   // e.g. 4A5A-E34D-B667-0769
+   ```
+   `host_pub` is the raw 65-byte point, the same bytes as in the salt. The host keeps its key pair between
+   connections, so the fingerprint of a computer does not change until CavCode's state is deleted.
+
 Test vectors for steps 3 and 4 (keys, secret, salt, okm, both keys, two frames each way):
 `cavchat-cloud/docs/cavcode-remote-vectors.json`. CavCode's host is tested against the same file.
 
@@ -87,15 +98,15 @@ The plaintext of every data frame is one UTF-8 JSON object with a `t` field.
 
 ### 3.1 Kinds
 
-| `t` | Direction | Fields | Meaning |
-|---|---|---|---|
-| `req` | client → host | `id`, `method`, `path`, `query?`, `body?` | One HTTP request |
-| `res` | host → client | `id`, `status`, `body` | Its response. Also sent for a `sub` that could not be opened. |
-| `sub` | client → host | `id`, `path`, `query?` | Opens an event stream (SSE route) |
-| `evt` | host → client | `id`, `data` | One event of stream `id` |
-| `end` | host → client | `id`, `reason?` | Stream `id` ended (`"unsub"`, `"closed"`, `"error"`). After `"closed"` or `"error"`, re-subscribe and resync (section 8). |
-| `unsub` | client → host | `id` | Closes stream `id` |
-| `frag` | both | `more`, `data` | A fragment of a larger message (3.3) |
+| `t`     | Direction     | Fields                                    | Meaning                                                                                                                   |
+| ------- | ------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `req`   | client → host | `id`, `method`, `path`, `query?`, `body?` | One HTTP request                                                                                                          |
+| `res`   | host → client | `id`, `status`, `body`                    | Its response. Also sent for a `sub` that could not be opened.                                                             |
+| `sub`   | client → host | `id`, `path`, `query?`                    | Opens an event stream (SSE route)                                                                                         |
+| `evt`   | host → client | `id`, `data`                              | One event of stream `id`                                                                                                  |
+| `end`   | host → client | `id`, `reason?`                           | Stream `id` ended (`"unsub"`, `"closed"`, `"error"`). After `"closed"` or `"error"`, re-subscribe and resync (section 8). |
+| `unsub` | client → host | `id`                                      | Closes stream `id`                                                                                                        |
+| `frag`  | both          | `more`, `data`                            | A fragment of a larger message (3.3)                                                                                      |
 
 **Field rules:**
 
@@ -146,13 +157,13 @@ The host never sends a `res` for an `unsub`.
 
 ### 3.4 Limits and timeouts (host side)
 
-| Limit | Value |
-|---|---|
-| Requests in flight per channel | 16 (more get `res` 429) |
-| Open streams per channel | 4 (more get `res` 429) |
-| Reassembled message size | 16 MiB (more gets `res` 413) |
-| Request timeout | 60 s (then `res` 504). Streams have none. |
-| `limit` query on list routes | clamped to 100 |
+| Limit                          | Value                                     |
+| ------------------------------ | ----------------------------------------- |
+| Requests in flight per channel | 16 (more get `res` 429)                   |
+| Open streams per channel       | 4 (more get `res` 429)                    |
+| Reassembled message size       | 16 MiB (more gets `res` 413)              |
+| Request timeout                | 60 s (then `res` 504). Streams have none. |
+| `limit` query on list routes   | clamped to 100                            |
 
 **Event coalescing.** The host may merge consecutive `*.delta` events of the
 same part that fall within 100 ms into one event, with the deltas
@@ -164,15 +175,15 @@ length.
 All of these use the body shape `{"_tag":"…","message":"…"}`, the same shape
 as API errors.
 
-| Status | `_tag` | When |
-|---|---|---|
-| 400 | `InvalidRequestError` | The tunnel message is malformed: missing `id`, bad `path`, `query` is not flat |
-| 403 | `ForbiddenError` | The route is not in the allowlist, or a field is not allowed (section 5) |
-| 413 | `PayloadTooLargeError` | Over 16 MiB, or prompt files over 10 MiB in total |
-| 429 | `TooManyRequestsError` | Over the in-flight or stream limits |
-| 502 | `HostError` | The host could not reach its own service |
-| 503 | `ServiceUnavailableError` | The service is starting or stopping. Retry after 1 s. |
-| 504 | `TimeoutError` | No answer within 60 s |
+| Status | `_tag`                    | When                                                                           |
+| ------ | ------------------------- | ------------------------------------------------------------------------------ |
+| 400    | `InvalidRequestError`     | The tunnel message is malformed: missing `id`, bad `path`, `query` is not flat |
+| 403    | `ForbiddenError`          | The route is not in the allowlist, or a field is not allowed (section 5)       |
+| 413    | `PayloadTooLargeError`    | Over 16 MiB, or prompt files over 10 MiB in total                              |
+| 429    | `TooManyRequestsError`    | Over the in-flight or stream limits                                            |
+| 502    | `HostError`               | The host could not reach its own service                                       |
+| 503    | `ServiceUnavailableError` | The service is starting or stopping. Retry after 1 s.                          |
+| 504    | `TimeoutError`            | No answer within 60 s                                                          |
 
 ---
 
@@ -209,11 +220,11 @@ The host answers exactly these routes. Anything else gets `403`.
 
 ### 5.1 Host and projects
 
-| Method and path | Input | Output |
-|---|---|---|
-| `GET /api/info` | — | `{version, pid, hostname?, urls, paths:{tmp}, capabilities?}`. `version` is the CavCode version. |
-| `GET /api/project` | `archived?: "true"\|"false"` | **A bare array** of `Project`, most recently active first |
-| `GET /api/location` | `location[directory]` | `{directory, project:{id, directory, canonical}}`. `404 LocationNotFoundError` if the directory is gone. |
+| Method and path     | Input                        | Output                                                                                                   |
+| ------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `GET /api/info`     | —                            | `{version, pid, hostname?, urls, paths:{tmp}, capabilities?}`. `version` is the CavCode version.         |
+| `GET /api/project`  | `archived?: "true"\|"false"` | **A bare array** of `Project`, most recently active first                                                |
+| `GET /api/location` | `location[directory]`        | `{directory, project:{id, directory, canonical}}`. `404 LocationNotFoundError` if the directory is gone. |
 
 Use `Project.canonical` as the directory of a project. To start in a new
 directory, open it once in the CavCode TUI on that machine. Remote clients
@@ -221,18 +232,19 @@ cannot browse the host's disk.
 
 ### 5.2 Sessions
 
-| Method and path | Input | Output |
-|---|---|---|
-| `GET /api/session` | `limit?` (default 50), `order?` (`desc` default), `search?` (title; `%` and `_` wildcards), `parentID?` (`"null"` = root sessions only), `archived?`, `directory?` (exact path), `cursor?` | `{data: SessionInfo[], cursor:{previous?, next?}}`. A cursor carries its filters, so send only `cursor` and `limit` when paging. |
-| `GET /api/session/active` | — | `{data: {[sessionID]: {type:"running"}}}`. Idle sessions are absent. |
-| `POST /api/session` | `{location:{directory}, title?, agent?, model?: ModelRef, id?}` | `{data: SessionInfo}`. Creating is idempotent on `id`. |
-| `GET /api/session/{id}` | — | `{data: SessionInfo}` |
-| `PATCH /api/session/{id}` | `{title?, archived?}`. `title:""` asks the model for a new title. | `204` |
-| `POST /api/session/{id}/agent` | `{agent}` | `204` |
-| `POST /api/session/{id}/model` | `{model: ModelRef}` | `204` |
-| `GET /api/session/{id}/diff` | `from?`, `to?` (user message ids), `context?` | `{data: FileDiff[]}` |
+| Method and path                | Input                                                                                                                                                                                      | Output                                                                                                                           |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/session`             | `limit?` (default 50), `order?` (`desc` default), `search?` (title; `%` and `_` wildcards), `parentID?` (`"null"` = root sessions only), `archived?`, `directory?` (exact path), `cursor?` | `{data: SessionInfo[], cursor:{previous?, next?}}`. A cursor carries its filters, so send only `cursor` and `limit` when paging. |
+| `GET /api/session/active`      | —                                                                                                                                                                                          | `{data: {[sessionID]: {type:"running"}}}`. Idle sessions are absent.                                                             |
+| `POST /api/session`            | `{location:{directory}, title?, agent?, model?: ModelRef, id?}`                                                                                                                            | `{data: SessionInfo}`. Creating is idempotent on `id`.                                                                           |
+| `GET /api/session/{id}`        | —                                                                                                                                                                                          | `{data: SessionInfo}`                                                                                                            |
+| `PATCH /api/session/{id}`      | `{title?, archived?}`. `title:""` asks the model for a new title.                                                                                                                          | `204`                                                                                                                            |
+| `POST /api/session/{id}/agent` | `{agent}`                                                                                                                                                                                  | `204`                                                                                                                            |
+| `POST /api/session/{id}/model` | `{model: ModelRef}`                                                                                                                                                                        | `204`                                                                                                                            |
+| `GET /api/session/{id}/diff`   | `from?`, `to?` (user message ids), `context?`                                                                                                                                              | `{data: FileDiff[]}`                                                                                                             |
 
 What the host enforces on these routes:
+
 - **`POST /api/session`.**
   - `location.directory` must be a known project's `canonical`, or lie
     inside one. Otherwise the host answers `403`.
@@ -243,34 +255,44 @@ What the host enforces on these routes:
 
 ### 5.3 Messages
 
-| Method and path | Input | Output |
-|---|---|---|
-| `GET /api/session/{id}/message` | `limit?` (1–100, default 50), `order?` (`desc` default; do not combine with `cursor`), `cursor?`, `type?` | `{data: Message[], cursor:{previous?, next?}}` |
-| `GET /api/session/{id}/message/{messageID}` | — | `{data: Message}` |
-| `GET /api/session/{id}/inbox` | — | `{data: InboxItem[]}`. These are queued prompts that are not delivered yet. They are **not** in the message list. |
-| `DELETE /api/session/{id}/inbox/{inboxID}` | — | `204`. Cancels a queued prompt. |
+| Method and path                             | Input                                                                                                     | Output                                                                                                            |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `GET /api/session/{id}/message`             | `limit?` (1–100, default 50), `order?` (`desc` default; do not combine with `cursor`), `cursor?`, `type?` | `{data: Message[], cursor:{previous?, next?}}`                                                                    |
+| `GET /api/session/{id}/message/{messageID}` | —                                                                                                         | `{data: Message}`                                                                                                 |
+| `GET /api/session/{id}/inbox`               | —                                                                                                         | `{data: InboxItem[]}`. These are queued prompts that are not delivered yet. They are **not** in the message list. |
+| `DELETE /api/session/{id}/inbox/{inboxID}`  | —                                                                                                         | `204`. Cancels a queued prompt.                                                                                   |
 
 To show a conversation, read the newest page (`order=desc&limit=50`) and
 reverse it for display. Load older messages with `cursor.next`.
 
 ### 5.4 Prompting
 
-| Method and path | Input | Output |
-|---|---|---|
-| `POST /api/session/{id}/prompt` | `PromptInput` (below) | `{data: InboxUser}`. It returns once the prompt is queued, not when the agent finishes. |
-| `POST /api/session/{id}/interrupt` | query `resume?` (`"true"` = keep queued work) | `{interrupted: boolean}` |
+| Method and path                    | Input                                         | Output                                                                                  |
+| ---------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `POST /api/session/{id}/prompt`    | `PromptInput` (below)                         | `{data: InboxUser}`. It returns once the prompt is queued, not when the agent finishes. |
+| `POST /api/session/{id}/interrupt` | query `resume?` (`"true"` = keep queued work) | `{interrupted: boolean}`                                                                |
 
 ```ts
 type PromptInput = {
-  id?: string                  // "msg_…" you generate; resending the same id returns the original (idempotent)
+  id?: string // "msg_…" you generate; resending the same id returns the original (idempotent)
   text: string
-  files?: { uri: string        // only data: URIs remotely (data:<mime>;base64,…), ≤ 10 MiB in total
-            name?: string; description?: string; mention?: Mention }[]
-  agents?: { name: string; mention?: Mention }[]   // @-mentions; does not change the session agent
+  files?: {
+    uri: string // only data: URIs remotely (data:<mime>;base64,…), ≤ 10 MiB in total
+    name?: string
+    description?: string
+    mention?: Mention
+  }[]
+  agents?: { name: string; mention?: Mention }[] // @-mentions; does not change the session agent
   delivery?: "steer" | "queue" // default "steer": delivered at the next step; "queue": after the turn
 }
-type InboxUser = { id: string; sessionID: string; time: { created: number }; type: "user";
-                   payload: { text: string; files?: PromptFile[]; agents?: unknown[] }; delivery: "steer" | "queue" }
+type InboxUser = {
+  id: string
+  sessionID: string
+  time: { created: number }
+  type: "user"
+  payload: { text: string; files?: PromptFile[]; agents?: unknown[] }
+  delivery: "steer" | "queue"
+}
 ```
 
 **Order of calls.** The prompt body has no `agent` or `model` field.
@@ -282,16 +304,19 @@ An unchanged selection is a no-op. A new session takes `agent` and `model`
 directly in `POST /api/session`.
 
 **What happens next:**
+
 - The queued item becomes a `user` message with **the same id**. The
   `session.inbox.delivered` event says when.
 - Progress arrives as events (section 7).
 
 **What the host enforces:**
+
 - `files[].uri` must be a `data:` URI. Anything else is refused with `403`,
   because `file:` URIs would read the host's disk.
 - `skills`, `metadata` and `resume` are refused with `403`.
 
 **Prompt errors:**
+
 - `409 ConflictError`: the id was reused, or the session is closed.
 - `404 SessionNotFoundError`.
 - `400 InvalidRequestError`: bad files.
@@ -302,13 +327,14 @@ individually (their `parentID` is the session).
 
 ### 5.5 Permission requests
 
-| Method and path | Input | Output |
-|---|---|---|
-| `GET /api/session/{id}/permission` | — | `{data: PermissionRequest[]}`, the pending requests of that session |
-| `GET /api/permission/request` | `location[directory]` | `{location:{directory}, data: PermissionRequest[]}`, everything pending in that directory |
-| `POST /api/session/{id}/permission/{requestID}/reply` | `{decision: "once"\|"always"\|"reject", message?: string}` | `204` |
+| Method and path                                       | Input                                                      | Output                                                                                    |
+| ----------------------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `GET /api/session/{id}/permission`                    | —                                                          | `{data: PermissionRequest[]}`, the pending requests of that session                       |
+| `GET /api/permission/request`                         | `location[directory]`                                      | `{location:{directory}, data: PermissionRequest[]}`, everything pending in that directory |
+| `POST /api/session/{id}/permission/{requestID}/reply` | `{decision: "once"\|"always"\|"reject", message?: string}` | `204`                                                                                     |
 
 **What each decision does:**
+
 - **`reject`.**
   - With a `message`, the message is passed to the model as feedback.
   - Without one, the request is simply declined.
@@ -323,6 +349,7 @@ answered, or belongs to another session.
 
 **How to show a request.** The TUI renders these `action` values specially:
 `edit`, `external_directory`, `shell`, `subagent` and `task`.
+
 - `resources` holds the paths or commands.
 - `metadata` holds details, such as a diff for edits.
 - `source.messageID` and `source.id` link the request to the tool call in
@@ -333,15 +360,16 @@ answered, or belongs to another session.
 The agent's `question` tool creates a **form** with
 `metadata.kind === "question"`.
 
-| Method and path | Input | Output |
-|---|---|---|
-| `GET /api/session/{id}/form` | — | `{data: FormInfo[]}`, the pending forms |
-| `GET /api/form` | `location[directory]` | `{location:{directory}, data: FormInfo[]}` |
-| `GET /api/session/{id}/form/{formID}` | — | `{data: FormDetail}` |
-| `POST /api/session/{id}/form/{formID}/reply` | `{answer: {[fieldKey]: string \| number \| boolean \| string[]}}` | `204` |
-| `DELETE /api/session/{id}/form/{formID}` | query `message?` | `204`. Dismisses the form. With a `message`, the model receives it as the tool's failure text. |
+| Method and path                              | Input                                                             | Output                                                                                         |
+| -------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `GET /api/session/{id}/form`                 | —                                                                 | `{data: FormInfo[]}`, the pending forms                                                        |
+| `GET /api/form`                              | `location[directory]`                                             | `{location:{directory}, data: FormInfo[]}`                                                     |
+| `GET /api/session/{id}/form/{formID}`        | —                                                                 | `{data: FormDetail}`                                                                           |
+| `POST /api/session/{id}/form/{formID}/reply` | `{answer: {[fieldKey]: string \| number \| boolean \| string[]}}` | `204`                                                                                          |
+| `DELETE /api/session/{id}/form/{formID}`     | query `message?`                                                  | `204`. Dismisses the form. With a `message`, the model receives it as the tool's failure text. |
 
 **Question forms:**
+
 - There is one field per question, with keys `q0`, `q1`, ….
 - `title` is the short header and `description` is the question.
 - `type` is `"string"`, or `"multiselect"` when several answers are allowed.
@@ -351,26 +379,27 @@ The agent's `question` tool creates a **form** with
   for a multiselect.
 
 **Errors:**
+
 - `404 FormNotFoundError`.
 - `409 FormAlreadySettledError`.
 - `400 FormInvalidAnswerError`.
 
 ### 5.7 Agents and models
 
-| Method and path | Input | Output |
-|---|---|---|
-| `GET /api/agent` | `location[directory]` | `{location, data: AgentInfo[]}`. The default agent is first. To offer a choice, show the agents where `mode !== "subagent" && !hidden`. |
-| `GET /api/model` | `location[directory]` | `{location, data: ModelInfo[]}`. In CavCode these are the models installed on the host. |
-| `GET /api/model/default` | `location[directory]` | `{location, data?: ModelInfo}`. `data` is absent when there is no default. |
+| Method and path          | Input                 | Output                                                                                                                                  |
+| ------------------------ | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/agent`         | `location[directory]` | `{location, data: AgentInfo[]}`. The default agent is first. To offer a choice, show the agents where `mode !== "subagent" && !hidden`. |
+| `GET /api/model`         | `location[directory]` | `{location, data: ModelInfo[]}`. In CavCode these are the models installed on the host.                                                 |
+| `GET /api/model/default` | `location[directory]` | `{location, data?: ModelInfo}`. `data` is absent when there is no default.                                                              |
 
 Build a `ModelRef` as `{providerID: m.providerID, id: m.id}`. In CavCode,
 `providerID` is always `"cavs"`. Use `id`, not `modelID`.
 
 ### 5.8 Event streams (`sub` only)
 
-| Path | Query | Stream |
-|---|---|---|
-| `/api/event` | `types?` (array; omit for all types) | The global stream: every project and session on the host |
+| Path                                 | Query                                     | Stream                                                                                                                                                                           |
+| ------------------------------------ | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/api/event`                         | `types?` (array; omit for all types)      | The global stream: every project and session on the host                                                                                                                         |
 | `/api/experimental/session/{id}/log` | `after?` (durable seq), `follow?: "true"` | The **durable** events of one session after `after`, then live durable events. Deltas are not included. Ends with `{type:"log.synced", aggregateID, seq?}` before the live part. |
 
 The first event on `/api/event` is always `server.connected`. On receiving it,
@@ -397,6 +426,7 @@ model.updated, agent.updated, project.updated
 ### 5.9 Not available remotely
 
 The host refuses these with `403`:
+
 - shell commands (`/api/session/{id}/shell`) and PTYs;
 - file reads and writes, and directory listing;
 - slash commands (`/api/session/{id}/command`), compaction, fork, move, and
@@ -420,45 +450,79 @@ type Mention = { start: number; end: number; text: string }
 type SessionError = { type: string; message: string; status?: number; retryAfterMs?: number }
 
 type Project = {
-  id: string; canonical: string; vcs?: string; name?: string
+  id: string
+  canonical: string
+  vcs?: string
+  name?: string
   icon?: { url?: string; override?: string; color?: string }
   time: { created: number; updated: number; active: number; archived?: number }
   sandboxes: string[]
 }
 
 type SessionInfo = {
-  id: string; parentID?: string; projectID: string
-  title?: string; agent?: string; model?: ModelRef
-  location: { directory: string }; subpath?: string
-  cost: number; tokens: TokenUsage                       // cost is 0 with local models
+  id: string
+  parentID?: string
+  projectID: string
+  title?: string
+  agent?: string
+  model?: ModelRef
+  location: { directory: string }
+  subpath?: string
+  cost: number
+  tokens: TokenUsage // cost is 0 with local models
   outcome?: "succeeded" | "failed" | "interrupted"
   time: { created: number; updated: number; busy?: number; idle?: number; viewed?: number; archived?: number }
 }
 
 type Message = { id: string; time: { created: number }; metadata?: Record<string, unknown> } & (
   | { type: "user"; text: string; files?: PromptFile[]; agents?: { name: string; mention?: Mention }[] }
-  | { type: "assistant"; agent: string; model: ModelRef; content: AssistantContent[]
+  | {
+      type: "assistant"
+      agent: string
+      model: ModelRef
+      content: AssistantContent[]
       finish?: "stop" | "length" | "tool-calls" | "content-filter" | "error" | "unknown"
-      tokens?: TokenUsage; error?: SessionError; retry?: { attempt: number; at: number; error: SessionError }
-      time: { created: number; firstToken?: number; completed?: number } }
-  | { type: "idle"; outcome: "succeeded" | "failed" | "interrupted"; error?: SessionError }   // end of a turn
+      tokens?: TokenUsage
+      error?: SessionError
+      retry?: { attempt: number; at: number; error: SessionError }
+      time: { created: number; firstToken?: number; completed?: number }
+    }
+  | { type: "idle"; outcome: "succeeded" | "failed" | "interrupted"; error?: SessionError } // end of a turn
   | { type: "agent-switched"; agent: string; previous?: string }
   | { type: "model-switched"; model: ModelRef; previous?: ModelRef }
   | { type: "location-switched"; location: { directory: string }; previous?: unknown }
   | { type: "synthetic" | "system"; text: string; description?: string }
   | { type: "skill"; skill: string; name: string; text: string }
-  | { type: "shell"; shellID: string; command: string; status: "running" | "exited" | "timeout" | "killed"; exit?: number
-      output?: { output: string; truncated: boolean } }
-  | { type: "compaction"; status: "running" | "completed" | "failed"; reason: "auto" | "manual"; summary?: string; error?: SessionError }
+  | {
+      type: "shell"
+      shellID: string
+      command: string
+      status: "running" | "exited" | "timeout" | "killed"
+      exit?: number
+      output?: { output: string; truncated: boolean }
+    }
+  | {
+      type: "compaction"
+      status: "running" | "completed" | "failed"
+      reason: "auto" | "manual"
+      summary?: string
+      error?: SessionError
+    }
 )
 
 type AssistantContent =
   | { type: "text"; text: string }
   | { type: "reasoning"; text: string }
-  | { type: "tool"; id: string; name: string; state: ToolState; time: { created: number; ran?: number; completed?: number } }
+  | {
+      type: "tool"
+      id: string
+      name: string
+      state: ToolState
+      time: { created: number; ran?: number; completed?: number }
+    }
 
 type ToolState =
-  | { status: "streaming"; input: string }                                    // raw partial JSON
+  | { status: "streaming"; input: string } // raw partial JSON
   | { status: "running"; input: Record<string, unknown>; metadata: Record<string, unknown> }
   | { status: "completed"; input: Record<string, unknown>; content: ToolContent[]; metadata?: Record<string, unknown> }
   | { status: "error"; input: Record<string, unknown>; error: SessionError; content?: ToolContent[] }
@@ -467,24 +531,57 @@ type ToolContent = { type: "text"; text: string } | { type: "file"; uri: string;
 type PromptFile = { data: string; mime: string; name?: string; description?: string; mention?: Mention }
 
 type PermissionRequest = {
-  id: string; sessionID: string; action: string; resources: string[]
-  save?: string[]; metadata?: Record<string, unknown>; message?: string
+  id: string
+  sessionID: string
+  action: string
+  resources: string[]
+  save?: string[]
+  metadata?: Record<string, unknown>
+  message?: string
   source?: { type: "tool"; messageID: string; id: string }
 }
 
-type FormInfo = { id: string; sessionID: string; title: string; metadata?: { kind?: "question"; tool?: { messageID: string; id: string } }
-                  fields: FormField[] }
-type FormField = { key: string; title?: string; description?: string
-                   type: "string" | "number" | "integer" | "boolean" | "multiselect" | "external"
-                   options?: { value: string; label: string; description?: string }[]; custom?: boolean }
-type FormDetail = FormInfo & { state: { status: "pending" } | { status: "answered"; answer: Record<string, unknown> }
-                                     | { status: "cancelled"; message?: string } }
+type FormInfo = {
+  id: string
+  sessionID: string
+  title: string
+  metadata?: { kind?: "question"; tool?: { messageID: string; id: string } }
+  fields: FormField[]
+}
+type FormField = {
+  key: string
+  title?: string
+  description?: string
+  type: "string" | "number" | "integer" | "boolean" | "multiselect" | "external"
+  options?: { value: string; label: string; description?: string }[]
+  custom?: boolean
+}
+type FormDetail = FormInfo & {
+  state:
+    | { status: "pending" }
+    | { status: "answered"; answer: Record<string, unknown> }
+    | { status: "cancelled"; message?: string }
+}
 
-type AgentInfo = { id: string; name: string; description?: string; mode: "subagent" | "primary" | "all"
-                   hidden: boolean; color?: string; model?: ModelRef }
-type ModelInfo = { id: string; providerID: string; name: string; family?: string
-                   capabilities: { tools: boolean; input: string[]; output: string[] }
-                   limit: { context: number; output: number }; status: "alpha" | "beta" | "deprecated" | "active"; enabled: boolean }
+type AgentInfo = {
+  id: string
+  name: string
+  description?: string
+  mode: "subagent" | "primary" | "all"
+  hidden: boolean
+  color?: string
+  model?: ModelRef
+}
+type ModelInfo = {
+  id: string
+  providerID: string
+  name: string
+  family?: string
+  capabilities: { tools: boolean; input: string[]; output: string[] }
+  limit: { context: number; output: number }
+  status: "alpha" | "beta" | "deprecated" | "active"
+  enabled: boolean
+}
 ```
 
 - Fields not listed here may be present. Ignore unknown fields.
@@ -575,7 +672,7 @@ are never published in this version. Use `session.execution.*` together with
 
 ## 8. Reconnecting and resyncing
 
-The events say what changed. The REST routes say what *is*. After any gap,
+The events say what changed. The REST routes say what _is_. After any gap,
 trust REST.
 
 - **On every `server.connected`** (the first event of each `/api/event`
@@ -634,24 +731,24 @@ Phase 2 adds a tiny reference generator to the test fixtures.
 
 Every API error body is `{"_tag": "<Name>", …}`.
 
-| Status | `_tag` | Fields |
-|---|---|---|
-| 400 | `InvalidRequestError` | `message`, `kind?`, `field?` |
-| 400 | `InvalidCursorError` | `message` |
-| 400 | `FormInvalidAnswerError` | `id`, `message` |
-| 401 | `UnauthorizedError` | Never seen through the host. It would mean a host bug. |
-| 403 | `ForbiddenError` | `message`. Also used by the host's allowlist. |
-| 404 | `SessionNotFoundError` | `sessionID`, `message` |
-| 404 | `MessageNotFoundError` | `sessionID`, `messageID`, `message` |
-| 404 | `PermissionNotFoundError` | `requestID`, `message` |
-| 404 | `FormNotFoundError` | `id`, `message` |
-| 404 | `AgentNotFoundError` | `agentID`, `message` |
-| 404 | `LocationNotFoundError` | `location`, `message` |
-| 409 | `ConflictError` | `message`, `resource?` |
-| 409 | `SessionBusyError` | `sessionID`, `message` |
-| 409 | `FormAlreadySettledError` | `id`, `message` |
-| 500 | `UnknownError` | `message`, `ref?` |
-| 503 | `ServiceUnavailableError` | `message`, `service?` |
+| Status | `_tag`                    | Fields                                                 |
+| ------ | ------------------------- | ------------------------------------------------------ |
+| 400    | `InvalidRequestError`     | `message`, `kind?`, `field?`                           |
+| 400    | `InvalidCursorError`      | `message`                                              |
+| 400    | `FormInvalidAnswerError`  | `id`, `message`                                        |
+| 401    | `UnauthorizedError`       | Never seen through the host. It would mean a host bug. |
+| 403    | `ForbiddenError`          | `message`. Also used by the host's allowlist.          |
+| 404    | `SessionNotFoundError`    | `sessionID`, `message`                                 |
+| 404    | `MessageNotFoundError`    | `sessionID`, `messageID`, `message`                    |
+| 404    | `PermissionNotFoundError` | `requestID`, `message`                                 |
+| 404    | `FormNotFoundError`       | `id`, `message`                                        |
+| 404    | `AgentNotFoundError`      | `agentID`, `message`                                   |
+| 404    | `LocationNotFoundError`   | `location`, `message`                                  |
+| 409    | `ConflictError`           | `message`, `resource?`                                 |
+| 409    | `SessionBusyError`        | `sessionID`, `message`                                 |
+| 409    | `FormAlreadySettledError` | `id`, `message`                                        |
+| 500    | `UnknownError`            | `message`, `ref?`                                      |
+| 503    | `ServiceUnavailableError` | `message`, `service?`                                  |
 
 Model errors (no model installed, context too long) do not come back as HTTP
 errors. They appear as `session.step.failed` and `idle` with
@@ -682,17 +779,17 @@ errors. They appear as `session.step.failed` and `idle` with
 
 Paths are under `packages/`.
 
-| Topic | Upstream source |
-|---|---|
-| API definition | `protocol/src/api.ts:147-211`; OpenAPI at `protocol/openapi.json` (175 paths) |
-| Basic auth | `server/src/auth.ts`, `server/src/middleware/authorization.ts` |
-| Location rules | `server/src/location.ts:73-110`, `server/src/middleware/session-location.ts` |
-| Sessions | `protocol/src/groups/session.ts`, `server/src/handlers/session.ts` |
-| Messages | `protocol/src/groups/message.ts`, `schema/src/session-message.ts` |
-| Prompt | `protocol/src/groups/session.ts:384-415`, `schema/src/prompt-input.ts` |
-| Permissions | `protocol/src/groups/permission.ts`, `core/src/permission.ts:395-458` |
-| Forms and questions | `schema/src/form.ts`, `core/src/tool/plugin/question.ts:50-133` |
-| Agents and models | `protocol/src/groups/{agent,model}.ts`, `schema/src/{agent,model}.ts` |
-| Events | `protocol/src/groups/event.ts:24-80`, `server/src/event-feed.ts`, `schema/src/session-event.ts`, `schema/src/event-manifest.ts` |
-| Reference reducer | `client/src/solid/data.ts:849-1660` (resync at 851-891, 2168-2390) |
-| Errors | `protocol/src/errors.ts` |
+| Topic               | Upstream source                                                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| API definition      | `protocol/src/api.ts:147-211`; OpenAPI at `protocol/openapi.json` (175 paths)                                                   |
+| Basic auth          | `server/src/auth.ts`, `server/src/middleware/authorization.ts`                                                                  |
+| Location rules      | `server/src/location.ts:73-110`, `server/src/middleware/session-location.ts`                                                    |
+| Sessions            | `protocol/src/groups/session.ts`, `server/src/handlers/session.ts`                                                              |
+| Messages            | `protocol/src/groups/message.ts`, `schema/src/session-message.ts`                                                               |
+| Prompt              | `protocol/src/groups/session.ts:384-415`, `schema/src/prompt-input.ts`                                                          |
+| Permissions         | `protocol/src/groups/permission.ts`, `core/src/permission.ts:395-458`                                                           |
+| Forms and questions | `schema/src/form.ts`, `core/src/tool/plugin/question.ts:50-133`                                                                 |
+| Agents and models   | `protocol/src/groups/{agent,model}.ts`, `schema/src/{agent,model}.ts`                                                           |
+| Events              | `protocol/src/groups/event.ts:24-80`, `server/src/event-feed.ts`, `schema/src/session-event.ts`, `schema/src/event-manifest.ts` |
+| Reference reducer   | `client/src/solid/data.ts:849-1660` (resync at 851-891, 2168-2390)                                                              |
+| Errors              | `protocol/src/errors.ts`                                                                                                        |

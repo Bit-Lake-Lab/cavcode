@@ -51,5 +51,14 @@ export const Logout = Spec.make("logout", { description: "Sign out of your CavCh
 
 export const Whoami = Spec.make("whoami", { description: "Show the CavChat account CavCode is signed in with" })
 
+export const Remote = Spec.make("remote", {
+  description: "Let the CavChat apps of your account follow and drive sessions on this computer",
+  commands: [
+    Spec.make("on", { description: "Turn remote access on" }),
+    Spec.make("off", { description: "Turn remote access off and disconnect every device" }),
+    Spec.make("status", { description: "Show remote access and the connected devices" }),
+  ],
+})
+
 /** A root only used to collect the handlers of CavCode's commands. */
-export const Ours = Spec.make("cavcode", { commands: [Login, Logout, Whoami, Models, Uninstall] })
+export const Ours = Spec.make("cavcode", { commands: [Login, Logout, Whoami, Models, Remote, Uninstall] })

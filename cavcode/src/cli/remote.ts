@@ -1,0 +1,74 @@
+// `cavcode remote on|off|status` (FORK.md §8).
+import { AccountStore } from "../account/store"
+import { RemoteStatusFile, type RemoteStatus } from "../remote/status"
+import { Settings } from "../settings"
+import { line, style, table } from "./output"
+
+function ago(since: number) {
+  const seconds = Math.max(0, Math.round((Date.now() - since) / 1000))
+  if (seconds < 60) return `${seconds}s`
+  if (seconds < 3600) return `${Math.round(seconds / 60)}m`
+  return `${Math.round(seconds / 3600)}h`
+}
+
+export function describe(status: RemoteStatus | undefined, enabled: boolean) {
+  if (!enabled) return "off"
+  if (!status) return "on, waiting for the background service"
+  switch (status.state) {
+    case "connected":
+      return `on, connected${status.devices.length ? ` · ${status.devices.length} device${status.devices.length === 1 ? "" : "s"}` : ""}`
+    case "connecting":
+      return `on, connecting${status.error ? ` (${status.error})` : ""}`
+    case "signed_out":
+      return "on, but signed out: sign in with cavcode login"
+    case "error":
+      return `on, failing: ${status.error ?? "unknown error"}`
+    case "off":
+      return "on, starting"
+  }
+}
+
+export async function waitFor(predicate: (status: RemoteStatus | undefined) => boolean, timeout: number) {
+  const deadline = Date.now() + timeout
+  while (Date.now() < deadline) {
+    const status = RemoteStatusFile.read()
+    if (predicate(status)) return status
+    await Bun.sleep(250)
+  }
+  return RemoteStatusFile.read()
+}
+
+export function printStatus() {
+  const settings = Settings.read()
+  const enabled = Settings.remoteEnabled(settings)
+  const status = RemoteStatusFile.read()
+  line(`Remote access: ${enabled ? style.green(describe(status, enabled)) : describe(status, enabled)}`)
+  if (!enabled) {
+    if (process.env.CAVCODE_REMOTE === "0") line(style.dim("CAVCODE_REMOTE=0 keeps it off."))
+    else line(style.dim("Turn it on with: cavcode remote on"))
+    return
+  }
+  if (status?.name) line(`This computer: ${status.name}`)
+  if (status?.fingerprint)
+    line(`Key fingerprint: ${style.bold(status.fingerprint)} ${style.dim("(the CavChat app shows the same)")}`)
+  if (status?.devices.length) {
+    line("")
+    table([
+      ["DEVICE", "PLATFORM", "CONNECTED", "KEY"].map(style.bold),
+      ...status.devices.map((device) => [
+        device.name,
+        device.platform ?? "",
+        ago(device.since),
+        device.fingerprint ?? "",
+      ]),
+    ])
+  } else if (status?.state === "connected") line(style.dim("No device is connected."))
+}
+
+export function requireSignedIn() {
+  if (!AccountStore.read()) throw new Error("Sign in first with: cavcode login")
+}
+
+export function setEnabled(enabled: boolean) {
+  Settings.update((current) => ({ ...current, remote: { ...current.remote, enabled } }))
+}
