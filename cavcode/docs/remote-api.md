@@ -1,0 +1,698 @@
+# CavCode remote API (`cavcode-remote/1`)
+
+**Status: draft.** This is written against opencode v2.6.4, the CavCode 0.1
+base. The upstream source references are listed in section 12.
+
+This document is for the CavChat app's "CavCode" section on desktop and
+mobile. It explains how a client drives a running CavCode host through the
+relay.
+
+- The relay, the key exchange and the encryption are defined in
+  `cavchat-cloud/docs/CAVCODE.md` §4, called "the contract" below.
+- This document defines what travels *inside* the encrypted channel:
+  1. the tunnel messages,
+  2. the routes the host answers,
+  3. their payloads,
+  4. the events,
+  5. the rules for reconnecting.
+
+The routes are the CavCode server's own HTTP API, the one the CavCode TUI
+uses. The host forwards an allowlist of them. Everything else is refused.
+
+---
+
+## 1. Overview
+
+```
+app ──wss──▶ relay /v1/remote/hosts/{id}/connect      (hello / opened, data frames)
+                │  (same account, frames forwarded, nothing stored)
+host ◀──wss── relay /v1/remote/host                    (register / open / close, data frames)
+   │
+   └─▶ CavCode background service, loopback API (/api/*), Basic auth added by the host
+```
+
+**What the host does:**
+- It runs inside the CavCode background service, the process the TUI
+  starts and shares.
+- The user turns it on with `/remote` in the TUI or `cavcode remote on`.
+- The host appears in `GET /v1/remote/hosts` only while it is on and
+  connected.
+
+**What the client never sees or sends:**
+- the host's server password, and
+- any `Authorization` header for the API.
+
+**How sessions are scoped:**
+- One host serves every project on that machine.
+- Sessions belong to projects (directories).
+
+---
+
+## 2. Channel setup (recap of the contract)
+
+Keys and payloads on the relay are **unpadded base64url**.
+
+1. `GET /v1/remote/hosts` (with the account's ID token and `X-CavChat-Session`) → pick a host.
+2. Open the client WebSocket `GET /v1/remote/hosts/{id}/connect` with the same headers. Within 10 s send
+   `{"type":"hello","public_key":"<b64url of the 65-byte uncompressed P-256 point>"}` (one fresh key pair per
+   connection) and wait for `{"type":"opened","channel":"ch_…"}`.
+3. Derive the keys:
+   ```
+   secret = ECDH(client_priv, host_pub)                  // the 32-byte x-coordinate (WebCrypto deriveBits(…, 256), Java KeyAgreement)
+   okm    = HKDF-SHA256(ikm = secret,
+                        salt = host_pub || client_pub,   // the raw 65-byte points, host first
+                        info = "cavcode-remote/1", L = 64)
+   key_c2h = okm[0..32], key_h2c = okm[32..64]
+   ```
+   `host_pub` comes from the `hosts` list.
+4. Every message is `{"type":"data","payload":"<b64url(ciphertext || 16-byte tag)>"}` (the client may omit
+   `channel`; the relay always includes it). AES-256-GCM **without additional data**, nonce =
+   `00 00 00 00 || counter` (8-byte big-endian), one counter per direction starting at 0, never sent. A frame that does
+   not open with the next counter ends the channel: the host sends `{"type":"close","channel":…}` (the client then
+   gets close code `4410`); reconnect from step 2.
+5. The relay sends `{"type":"ping"}` every 25 s; answer `{"type":"pong"}`. A socket silent for 75 s is closed. Either
+   side may also send `ping`.
+6. Close codes from the relay: `4400` message not allowed, `4401` the CavChat session ended (sign in again), `4404`
+   the host left, `4408` no `hello` within 10 s / silent / too slow to receive, `4410` the host closed the channel,
+   `1001` the relay restarts (reconnect), `1009` a message over 1 MiB.
+
+Test vectors for steps 3 and 4 (keys, secret, salt, okm, both keys, two frames each way):
+`cavchat-cloud/docs/cavcode-remote-vectors.json`. CavCode's host is tested against the same file.
+
+---
+
+## 3. Tunnel messages
+
+The plaintext of every data frame is one UTF-8 JSON object with a `t` field.
+
+### 3.1 Kinds
+
+| `t` | Direction | Fields | Meaning |
+|---|---|---|---|
+| `req` | client → host | `id`, `method`, `path`, `query?`, `body?` | One HTTP request |
+| `res` | host → client | `id`, `status`, `body` | Its response. Also sent for a `sub` that could not be opened. |
+| `sub` | client → host | `id`, `path`, `query?` | Opens an event stream (SSE route) |
+| `evt` | host → client | `id`, `data` | One event of stream `id` |
+| `end` | host → client | `id`, `reason?` | Stream `id` ended (`"unsub"`, `"closed"`, `"error"`). After `"closed"` or `"error"`, re-subscribe and resync (section 8). |
+| `unsub` | client → host | `id` | Closes stream `id` |
+| `frag` | both | `more`, `data` | A fragment of a larger message (3.3) |
+
+**Field rules:**
+
+- **`id`** is a positive integer chosen by the client. It is unique among the
+  requests and streams that are still open on this channel. The host echoes
+  it.
+- **`path`** is the route path with path parameters filled in, for example
+  `/api/session/ses_01J…/message`. It has no query string.
+- **`query`** is a flat object. Each value is a string or an array of
+  strings, and arrays become repeated keys.
+  - For a location-scoped route, use the literal key `location[directory]`:
+    `{"location[directory]":"/Users/ana/code/app","types":["session.text.delta"]}`.
+- **`body`** is any JSON value, or `null`. It is sent as `application/json`.
+- **`res.body`** depends on the response:
+  - the parsed JSON when the route returns JSON;
+  - `null` for `204`;
+  - a string otherwise.
+
+The host never sends a `res` for an `unsub`.
+
+### 3.2 Examples
+
+```json
+{"t":"req","id":1,"method":"GET","path":"/api/session","query":{"limit":"50","parentID":"null","archived":"false"},"body":null}
+{"t":"res","id":1,"status":200,"body":{"data":[…],"cursor":{"next":"…"}}}
+
+{"t":"sub","id":2,"path":"/api/event"}
+{"t":"evt","id":2,"data":{"id":"evt_…","type":"server.connected","data":{"stream":"…"}}}
+{"t":"evt","id":2,"data":{"id":"evt_…","type":"session.text.delta","created":1766100000000,"data":{"sessionID":"ses_…","assistantMessageID":"msg_…","ordinal":0,"delta":"Hel"}}}
+{"t":"unsub","id":2}
+{"t":"end","id":2,"reason":"unsub"}
+```
+
+### 3.3 Fragmentation (needed by the relay's 1 MiB limit)
+
+- A sender splits any message whose JSON text is longer than **512 KiB** (UTF-8 bytes). The relay takes at most
+  1,048,448 payload characters; an encrypted 512 KiB slice is about 700,000.
+  This applies to the host and the client alike.
+- It splits the text into consecutive slices and sends each slice as
+  `{"t":"frag","more":true,"data":"<slice>"}`. The last slice has
+  `"more":false`.
+- The receiver concatenates the `data` strings and parses the result as one
+  message.
+- Fragments of one message are sent **contiguously**. Nothing else is
+  interleaved, so reassembly needs no IDs.
+- Slices are cut on code-point boundaries, never inside a UTF-16 surrogate
+  pair.
+
+### 3.4 Limits and timeouts (host side)
+
+| Limit | Value |
+|---|---|
+| Requests in flight per channel | 16 (more get `res` 429) |
+| Open streams per channel | 4 (more get `res` 429) |
+| Reassembled message size | 16 MiB (more gets `res` 413) |
+| Request timeout | 60 s (then `res` 504). Streams have none. |
+| `limit` query on list routes | clamped to 100 |
+
+**Event coalescing.** The host may merge consecutive `*.delta` events of the
+same part that fall within 100 ms into one event, with the deltas
+concatenated. A client must treat a delta as "append this text", whatever its
+length.
+
+### 3.5 Tunnel-level errors (`res.status` with a body from the host itself)
+
+All of these use the body shape `{"_tag":"…","message":"…"}`, the same shape
+as API errors.
+
+| Status | `_tag` | When |
+|---|---|---|
+| 400 | `InvalidRequestError` | The tunnel message is malformed: missing `id`, bad `path`, `query` is not flat |
+| 403 | `ForbiddenError` | The route is not in the allowlist, or a field is not allowed (section 5) |
+| 413 | `PayloadTooLargeError` | Over 16 MiB, or prompt files over 10 MiB in total |
+| 429 | `TooManyRequestsError` | Over the in-flight or stream limits |
+| 502 | `HostError` | The host could not reach its own service |
+| 503 | `ServiceUnavailableError` | The service is starting or stopping. Retry after 1 s. |
+| 504 | `TimeoutError` | No answer within 60 s |
+
+---
+
+## 4. API conventions
+
+- **Format.** JSON everywhere.
+  - Timestamps are **epoch milliseconds**.
+  - Success is `200`, or `204` with no body.
+- **IDs** are strings with a prefix and 26 time-sortable characters. The
+  prefixes are `ses_` (session), `msg_` (message or inbox item), `evt_`,
+  `per_` (permission), `frm_` (form) and `wrk_`.
+  - Sessions sort newest first.
+  - Messages and events sort oldest first.
+- **Errors** are `{"_tag":"<Name>", …}` with the status of the class
+  (section 10).
+- **Location scoping.** This is the directory a request applies to.
+  - Location-scoped routes (agents, models, pending permissions and forms,
+    `location`) take `query["location[directory]"]` as an absolute path.
+    **Always send it.** Without it the service falls back to its own working
+    directory, which is the user's home.
+  - Session routes (`/api/session/{id}/…`) find the directory from the
+    session. They need no location.
+  - `POST /api/session` takes the directory in the **body**:
+    `location.directory`.
+- **Header names** keep upstream spelling, for example
+  `X-OpenCode-Capabilities`. Leave that header out: files and images then
+  come back inline as base64.
+
+---
+
+## 5. Routes the host answers (allowlist)
+
+The host answers exactly these routes. Anything else gets `403`.
+
+### 5.1 Host and projects
+
+| Method and path | Input | Output |
+|---|---|---|
+| `GET /api/info` | — | `{version, pid, hostname?, urls, paths:{tmp}, capabilities?}`. `version` is the CavCode version. |
+| `GET /api/project` | `archived?: "true"\|"false"` | **A bare array** of `Project`, most recently active first |
+| `GET /api/location` | `location[directory]` | `{directory, project:{id, directory, canonical}}`. `404 LocationNotFoundError` if the directory is gone. |
+
+Use `Project.canonical` as the directory of a project. To start in a new
+directory, open it once in the CavCode TUI on that machine. Remote clients
+cannot browse the host's disk.
+
+### 5.2 Sessions
+
+| Method and path | Input | Output |
+|---|---|---|
+| `GET /api/session` | `limit?` (default 50), `order?` (`desc` default), `search?` (title; `%` and `_` wildcards), `parentID?` (`"null"` = root sessions only), `archived?`, `directory?` (exact path), `cursor?` | `{data: SessionInfo[], cursor:{previous?, next?}}`. A cursor carries its filters, so send only `cursor` and `limit` when paging. |
+| `GET /api/session/active` | — | `{data: {[sessionID]: {type:"running"}}}`. Idle sessions are absent. |
+| `POST /api/session` | `{location:{directory}, title?, agent?, model?: ModelRef, id?}` | `{data: SessionInfo}`. Creating is idempotent on `id`. |
+| `GET /api/session/{id}` | — | `{data: SessionInfo}` |
+| `PATCH /api/session/{id}` | `{title?, archived?}`. `title:""` asks the model for a new title. | `204` |
+| `POST /api/session/{id}/agent` | `{agent}` | `204` |
+| `POST /api/session/{id}/model` | `{model: ModelRef}` | `204` |
+| `GET /api/session/{id}/diff` | `from?`, `to?` (user message ids), `context?` | `{data: FileDiff[]}` |
+
+What the host enforces on these routes:
+- **`POST /api/session`.**
+  - `location.directory` must be a known project's `canonical`, or lie
+    inside one. Otherwise the host answers `403`.
+  - `parentID`, `permissions` and `metadata` are refused with `403`.
+- **`PATCH /api/session/{id}`.** `permissions` and `metadata` are refused
+  with `403`.
+- **Deleting sessions** is not available remotely. Archive them instead.
+
+### 5.3 Messages
+
+| Method and path | Input | Output |
+|---|---|---|
+| `GET /api/session/{id}/message` | `limit?` (1–100, default 50), `order?` (`desc` default; do not combine with `cursor`), `cursor?`, `type?` | `{data: Message[], cursor:{previous?, next?}}` |
+| `GET /api/session/{id}/message/{messageID}` | — | `{data: Message}` |
+| `GET /api/session/{id}/inbox` | — | `{data: InboxItem[]}`. These are queued prompts that are not delivered yet. They are **not** in the message list. |
+| `DELETE /api/session/{id}/inbox/{inboxID}` | — | `204`. Cancels a queued prompt. |
+
+To show a conversation, read the newest page (`order=desc&limit=50`) and
+reverse it for display. Load older messages with `cursor.next`.
+
+### 5.4 Prompting
+
+| Method and path | Input | Output |
+|---|---|---|
+| `POST /api/session/{id}/prompt` | `PromptInput` (below) | `{data: InboxUser}`. It returns once the prompt is queued, not when the agent finishes. |
+| `POST /api/session/{id}/interrupt` | query `resume?` (`"true"` = keep queued work) | `{interrupted: boolean}` |
+
+```ts
+type PromptInput = {
+  id?: string                  // "msg_…" you generate; resending the same id returns the original (idempotent)
+  text: string
+  files?: { uri: string        // only data: URIs remotely (data:<mime>;base64,…), ≤ 10 MiB in total
+            name?: string; description?: string; mention?: Mention }[]
+  agents?: { name: string; mention?: Mention }[]   // @-mentions; does not change the session agent
+  delivery?: "steer" | "queue" // default "steer": delivered at the next step; "queue": after the turn
+}
+type InboxUser = { id: string; sessionID: string; time: { created: number }; type: "user";
+                   payload: { text: string; files?: PromptFile[]; agents?: unknown[] }; delivery: "steer" | "queue" }
+```
+
+**Order of calls.** The prompt body has no `agent` or `model` field.
+
+1. To change either one, first call `POST …/agent` and/or `POST …/model`.
+2. Then send the prompt.
+
+An unchanged selection is a no-op. A new session takes `agent` and `model`
+directly in `POST /api/session`.
+
+**What happens next:**
+- The queued item becomes a `user` message with **the same id**. The
+  `session.inbox.delivered` event says when.
+- Progress arrives as events (section 7).
+
+**What the host enforces:**
+- `files[].uri` must be a `data:` URI. Anything else is refused with `403`,
+  because `file:` URIs would read the host's disk.
+- `skills`, `metadata` and `resume` are refused with `403`.
+
+**Prompt errors:**
+- `409 ConflictError`: the id was reused, or the session is closed.
+- `404 SessionNotFoundError`.
+- `400 InvalidRequestError`: bad files.
+
+**Interrupt.** A user stop shows up as `session.execution.interrupted` with
+`reason:"user"`. Subagent sessions are separate sessions: interrupt them
+individually (their `parentID` is the session).
+
+### 5.5 Permission requests
+
+| Method and path | Input | Output |
+|---|---|---|
+| `GET /api/session/{id}/permission` | — | `{data: PermissionRequest[]}`, the pending requests of that session |
+| `GET /api/permission/request` | `location[directory]` | `{location:{directory}, data: PermissionRequest[]}`, everything pending in that directory |
+| `POST /api/session/{id}/permission/{requestID}/reply` | `{decision: "once"\|"always"\|"reject", message?: string}` | `204` |
+
+**What each decision does:**
+- **`reject`.**
+  - With a `message`, the message is passed to the model as feedback.
+  - Without one, the request is simply declined.
+  - Either way, every other pending request from the same assistant message
+    is also rejected.
+- **`always`.** Saves the request's `save` patterns for the project.
+  - Other pending requests that the new rule now allows are approved too.
+  - Each of those emits `permission.replied` with `reply:"always"`.
+
+**Errors:** `404 PermissionNotFoundError` if the request is unknown, already
+answered, or belongs to another session.
+
+**How to show a request.** The TUI renders these `action` values specially:
+`edit`, `external_directory`, `shell`, `subagent` and `task`.
+- `resources` holds the paths or commands.
+- `metadata` holds details, such as a diff for edits.
+- `source.messageID` and `source.id` link the request to the tool call in
+  the conversation.
+
+### 5.6 Questions (forms)
+
+The agent's `question` tool creates a **form** with
+`metadata.kind === "question"`.
+
+| Method and path | Input | Output |
+|---|---|---|
+| `GET /api/session/{id}/form` | — | `{data: FormInfo[]}`, the pending forms |
+| `GET /api/form` | `location[directory]` | `{location:{directory}, data: FormInfo[]}` |
+| `GET /api/session/{id}/form/{formID}` | — | `{data: FormDetail}` |
+| `POST /api/session/{id}/form/{formID}/reply` | `{answer: {[fieldKey]: string \| number \| boolean \| string[]}}` | `204` |
+| `DELETE /api/session/{id}/form/{formID}` | query `message?` | `204`. Dismisses the form. With a `message`, the model receives it as the tool's failure text. |
+
+**Question forms:**
+- There is one field per question, with keys `q0`, `q1`, ….
+- `title` is the short header and `description` is the question.
+- `type` is `"string"`, or `"multiselect"` when several answers are allowed.
+- `options` holds the choices, as `{value, label, description}`.
+- `custom: true` means free text is allowed.
+- Answer with the option's `value` (its label), the free text, or an array
+  for a multiselect.
+
+**Errors:**
+- `404 FormNotFoundError`.
+- `409 FormAlreadySettledError`.
+- `400 FormInvalidAnswerError`.
+
+### 5.7 Agents and models
+
+| Method and path | Input | Output |
+|---|---|---|
+| `GET /api/agent` | `location[directory]` | `{location, data: AgentInfo[]}`. The default agent is first. To offer a choice, show the agents where `mode !== "subagent" && !hidden`. |
+| `GET /api/model` | `location[directory]` | `{location, data: ModelInfo[]}`. In CavCode these are the models installed on the host. |
+| `GET /api/model/default` | `location[directory]` | `{location, data?: ModelInfo}`. `data` is absent when there is no default. |
+
+Build a `ModelRef` as `{providerID: m.providerID, id: m.id}`. In CavCode,
+`providerID` is always `"cavs"`. Use `id`, not `modelID`.
+
+### 5.8 Event streams (`sub` only)
+
+| Path | Query | Stream |
+|---|---|---|
+| `/api/event` | `types?` (array; omit for all types) | The global stream: every project and session on the host |
+| `/api/experimental/session/{id}/log` | `after?` (durable seq), `follow?: "true"` | The **durable** events of one session after `after`, then live durable events. Deltas are not included. Ends with `{type:"log.synced", aggregateID, seq?}` before the live part. |
+
+The first event on `/api/event` is always `server.connected`. On receiving it,
+resync (section 8).
+
+Suggested `types` for a session screen:
+
+```
+session.created, session.renamed, session.archived, session.deleted,
+session.agent.selected, session.model.selected, session.usage.updated,
+session.execution.started, session.execution.succeeded, session.execution.failed, session.execution.interrupted,
+session.inbox.enqueued, session.inbox.delivered, session.inbox.cancelled,
+session.step.started, session.step.ended, session.step.failed,
+session.text.started, session.text.delta, session.text.ended,
+session.reasoning.started, session.reasoning.delta, session.reasoning.ended,
+session.tool.input.started, session.tool.input.delta, session.tool.input.ended,
+session.tool.called, session.tool.progress, session.tool.success, session.tool.failed,
+session.retry.scheduled, session.compaction.started, session.compaction.ended, session.compaction.failed,
+session.revert.committed,
+permission.asked, permission.replied, form.created, form.replied, form.cancelled,
+model.updated, agent.updated, project.updated
+```
+
+### 5.9 Not available remotely
+
+The host refuses these with `403`:
+- shell commands (`/api/session/{id}/shell`) and PTYs;
+- file reads and writes, and directory listing;
+- slash commands (`/api/session/{id}/command`), compaction, fork, move, and
+  revert;
+- deleting sessions;
+- config, providers, integrations and credentials;
+- pairing;
+- plugin RPC;
+- model downloads.
+
+Some of these may be added later. Each addition will bump this document.
+
+---
+
+## 6. Data types
+
+```ts
+type ModelRef = { id: string; providerID: string; variant?: string }
+type TokenUsage = { input: number; output: number; reasoning: number; cache: { read: number; write: number } }
+type Mention = { start: number; end: number; text: string }
+type SessionError = { type: string; message: string; status?: number; retryAfterMs?: number }
+
+type Project = {
+  id: string; canonical: string; vcs?: string; name?: string
+  icon?: { url?: string; override?: string; color?: string }
+  time: { created: number; updated: number; active: number; archived?: number }
+  sandboxes: string[]
+}
+
+type SessionInfo = {
+  id: string; parentID?: string; projectID: string
+  title?: string; agent?: string; model?: ModelRef
+  location: { directory: string }; subpath?: string
+  cost: number; tokens: TokenUsage                       // cost is 0 with local models
+  outcome?: "succeeded" | "failed" | "interrupted"
+  time: { created: number; updated: number; busy?: number; idle?: number; viewed?: number; archived?: number }
+}
+
+type Message = { id: string; time: { created: number }; metadata?: Record<string, unknown> } & (
+  | { type: "user"; text: string; files?: PromptFile[]; agents?: { name: string; mention?: Mention }[] }
+  | { type: "assistant"; agent: string; model: ModelRef; content: AssistantContent[]
+      finish?: "stop" | "length" | "tool-calls" | "content-filter" | "error" | "unknown"
+      tokens?: TokenUsage; error?: SessionError; retry?: { attempt: number; at: number; error: SessionError }
+      time: { created: number; firstToken?: number; completed?: number } }
+  | { type: "idle"; outcome: "succeeded" | "failed" | "interrupted"; error?: SessionError }   // end of a turn
+  | { type: "agent-switched"; agent: string; previous?: string }
+  | { type: "model-switched"; model: ModelRef; previous?: ModelRef }
+  | { type: "location-switched"; location: { directory: string }; previous?: unknown }
+  | { type: "synthetic" | "system"; text: string; description?: string }
+  | { type: "skill"; skill: string; name: string; text: string }
+  | { type: "shell"; shellID: string; command: string; status: "running" | "exited" | "timeout" | "killed"; exit?: number
+      output?: { output: string; truncated: boolean } }
+  | { type: "compaction"; status: "running" | "completed" | "failed"; reason: "auto" | "manual"; summary?: string; error?: SessionError }
+)
+
+type AssistantContent =
+  | { type: "text"; text: string }
+  | { type: "reasoning"; text: string }
+  | { type: "tool"; id: string; name: string; state: ToolState; time: { created: number; ran?: number; completed?: number } }
+
+type ToolState =
+  | { status: "streaming"; input: string }                                    // raw partial JSON
+  | { status: "running"; input: Record<string, unknown>; metadata: Record<string, unknown> }
+  | { status: "completed"; input: Record<string, unknown>; content: ToolContent[]; metadata?: Record<string, unknown> }
+  | { status: "error"; input: Record<string, unknown>; error: SessionError; content?: ToolContent[] }
+
+type ToolContent = { type: "text"; text: string } | { type: "file"; uri: string; mime: string; name?: string }
+type PromptFile = { data: string; mime: string; name?: string; description?: string; mention?: Mention }
+
+type PermissionRequest = {
+  id: string; sessionID: string; action: string; resources: string[]
+  save?: string[]; metadata?: Record<string, unknown>; message?: string
+  source?: { type: "tool"; messageID: string; id: string }
+}
+
+type FormInfo = { id: string; sessionID: string; title: string; metadata?: { kind?: "question"; tool?: { messageID: string; id: string } }
+                  fields: FormField[] }
+type FormField = { key: string; title?: string; description?: string
+                   type: "string" | "number" | "integer" | "boolean" | "multiselect" | "external"
+                   options?: { value: string; label: string; description?: string }[]; custom?: boolean }
+type FormDetail = FormInfo & { state: { status: "pending" } | { status: "answered"; answer: Record<string, unknown> }
+                                     | { status: "cancelled"; message?: string } }
+
+type AgentInfo = { id: string; name: string; description?: string; mode: "subagent" | "primary" | "all"
+                   hidden: boolean; color?: string; model?: ModelRef }
+type ModelInfo = { id: string; providerID: string; name: string; family?: string
+                   capabilities: { tools: boolean; input: string[]; output: string[] }
+                   limit: { context: number; output: number }; status: "alpha" | "beta" | "deprecated" | "active"; enabled: boolean }
+```
+
+- Fields not listed here may be present. Ignore unknown fields.
+- Built-in tool names: `shell`, `read`, `write`, `edit`, `patch`, `glob`,
+  `grep`, `webfetch`, `todowrite`, `question`, `subagent`, `skill`, `wait`,
+  `cancel`, `classify`, `request_secret`. MCP servers add their own names.
+
+---
+
+## 7. Events
+
+**The envelope** of every `evt.data` on `/api/event`:
+
+```ts
+{ id: "evt_…"; type: string; created: number; location?: { directory: string }
+  durable?: { aggregateID: string /* sessionID */; seq: number; version: number }
+  data: { … } }
+```
+
+**Delivery.** Delivery is at most once and has no replay: events are lost
+while you are disconnected. Durable events can be replayed per session
+through the log stream (section 5.8).
+
+### 7.1 What each event does to the client model
+
+- **Sessions.**
+  - `session.created`, `session.renamed`, `session.archived`,
+    `session.deleted`, `session.agent.selected` and
+    `session.model.selected` update the session list and header.
+  - `session.usage.updated` carries `{sessionID, cost, tokens}`.
+- **Running state.**
+  - `session.execution.started` marks the session as running.
+  - `succeeded`, `failed` and `interrupted` mark it idle and append an
+    `idle` message with `outcome` (and `error`).
+    - The exception is `interrupted` with `reason:"shutdown"`: append
+      nothing.
+- **Queued prompts.**
+  - `session.inbox.enqueued` adds a queued item.
+  - `session.inbox.delivered` turns the item `inboxID` into a `user` message
+    with the same id. Re-read that message, or build it from the queued
+    payload.
+  - `session.inbox.cancelled` removes the item.
+- **Assistant step.** `session.step.started` creates, or resets, the
+  assistant message `assistantMessageID` with `agent` and `model`.
+  - `session.step.ended` sets `finish`, `tokens` and `cost`.
+  - `session.step.failed` sets `error`.
+- **Text and reasoning.**
+  - `*.started {ordinal}` pushes an empty part at that ordinal.
+  - `*.delta {ordinal, delta}` appends to it.
+  - `*.ended {ordinal, text}` **replaces** the part with the final text.
+    Always trust `ended`.
+- **Tools.**
+  - `session.tool.input.started {id, name}` pushes `{status:"streaming", input:""}`.
+  - `session.tool.input.delta` appends to the input.
+  - `session.tool.called {id, input}` moves the tool to `running`.
+  - `session.tool.progress {id, metadata}` replaces the running metadata.
+  - `session.tool.success {id, content, metadata?}` moves it to
+    `completed`.
+  - `session.tool.failed {id, error, content?}` moves it to `error`.
+- **Retries.** `session.retry.scheduled {attempt, at, error}` shows
+  "retrying".
+- **Compaction.** `session.compaction.*` shows the "compacting" state.
+- **Revert.** `session.revert.committed {to}` removes the messages from `to`
+  onwards.
+- **Permissions.**
+  - `permission.asked` carries the full `PermissionRequest`. Add it, and
+    notify the user if the app is in the background.
+  - `permission.replied {sessionID, requestID, reply}` removes it.
+- **Forms.**
+  - `form.created {form}` adds a form. A question is a form with
+    `metadata.kind === "question"`.
+  - `form.replied {id}` and `form.cancelled {id}` remove it.
+- **Lists to refetch.** `model.updated`, `agent.updated` and
+  `project.updated` mean the matching list should be refetched for
+  `event.location`. Their `data` is empty, except `project.updated`, which
+  carries the `Project`.
+
+**Message IDs from events.** Some messages are derived from an event:
+`idle`, `agent-switched`, `model-switched`, `synthetic`, `system`, `shell`,
+and `compaction` without `inputID`. Their id is the event id with `evt_`
+replaced by `msg_`. That matches what `GET …/message` returns later.
+
+**Dead events.** `session.status` and `session.idle` exist in the schema but
+are never published in this version. Use `session.execution.*` together with
+`GET /api/session/active`.
+
+---
+
+## 8. Reconnecting and resyncing
+
+The events say what changed. The REST routes say what *is*. After any gap,
+trust REST.
+
+- **On every `server.connected`** (the first event of each `/api/event`
+  subscription), and after any channel or relay reconnect:
+  1. `GET /api/session/active`, then `GET /api/project`.
+  2. For every open session screen: `GET …/message?order=desc&limit=50`,
+     `GET …/inbox`, `GET …/permission` and `GET …/form`.
+  3. Merge the results. Events that arrive during the resync are applied on
+     top; `*.ended` always overwrites.
+- **On `end` with reason `closed` or `error`:** re-subscribe, then resync
+  as above.
+- **Mobile:**
+  - When the app goes to the background, close the channel. Reconnect and
+    resync on return.
+  - Alternatively, for one session, replay the log stream with
+    `after=<last durable seq seen>` to avoid re-reading pages.
+- **Relay close codes:**
+  - `4404` (host left): show the host as offline and poll
+    `GET /v1/remote/hosts`.
+  - `4401`: sign in again.
+
+---
+
+## 9. Typical flow
+
+1. `GET /v1/remote/hosts` from the relay, then connect, `hello`, derive the
+   keys.
+2. Send `sub` with id 1 on `/api/event` (types from 5.8). Wait for
+   `server.connected`.
+3. `GET /api/info`. Then `GET /api/project`, which gives the project list
+   with `canonical` directories.
+4. For a project:
+   - `GET /api/session?directory=<canonical>&parentID=null&archived=false&limit=50`.
+   - `GET /api/agent` and `GET /api/model` with
+     `location[directory]=<canonical>`.
+5. Open a session:
+   - `GET /api/session/{id}/message?order=desc&limit=50`, then reverse the
+     page.
+   - Also read `/inbox`, `/permission` and `/form`.
+6. Send a prompt:
+   - Optionally `POST …/agent` and `POST …/model`.
+   - Then `POST …/prompt {id: "msg_<client generated>", text}`.
+   - Render the events as they arrive.
+7. `permission.asked` arrives: show it, then `POST …/permission/{rid}/reply`.
+8. `form.created` with kind `question` arrives: show the options, then
+   `POST …/form/{fid}/reply`.
+9. To stop: `POST …/interrupt?resume=true`.
+
+Client-generated message IDs make retries safe. Make them `msg_` followed by
+26 characters that sort by time, the same format as the server's.
+Phase 2 adds a tiny reference generator to the test fixtures.
+
+---
+
+## 10. Errors
+
+Every API error body is `{"_tag": "<Name>", …}`.
+
+| Status | `_tag` | Fields |
+|---|---|---|
+| 400 | `InvalidRequestError` | `message`, `kind?`, `field?` |
+| 400 | `InvalidCursorError` | `message` |
+| 400 | `FormInvalidAnswerError` | `id`, `message` |
+| 401 | `UnauthorizedError` | Never seen through the host. It would mean a host bug. |
+| 403 | `ForbiddenError` | `message`. Also used by the host's allowlist. |
+| 404 | `SessionNotFoundError` | `sessionID`, `message` |
+| 404 | `MessageNotFoundError` | `sessionID`, `messageID`, `message` |
+| 404 | `PermissionNotFoundError` | `requestID`, `message` |
+| 404 | `FormNotFoundError` | `id`, `message` |
+| 404 | `AgentNotFoundError` | `agentID`, `message` |
+| 404 | `LocationNotFoundError` | `location`, `message` |
+| 409 | `ConflictError` | `message`, `resource?` |
+| 409 | `SessionBusyError` | `sessionID`, `message` |
+| 409 | `FormAlreadySettledError` | `id`, `message` |
+| 500 | `UnknownError` | `message`, `ref?` |
+| 503 | `ServiceUnavailableError` | `message`, `service?` |
+
+Model errors (no model installed, context too long) do not come back as HTTP
+errors. They appear as `session.step.failed` and `idle` with
+`error: SessionError`. Show `error.message`.
+
+---
+
+## 11. Open questions (draft)
+
+1. The relay's `register.project` describes the whole host, which serves
+   several projects. Should the app show it at all? Proposal: show it as
+   "last project".
+2. Should remote clients get model download (`/download`) and a host status
+   route (loaded model, RAM)? These would go through allowlisted plugin RPC
+   in a later version.
+3. Should the app answer `permission.asked` from a push notification while
+   it is closed? That needs a push channel. Upstream already has push
+   registration, which a later version could use.
+4. Things to confirm against the running v2.6.4 server in phase 2:
+   - the exact SSE framing of `/api/experimental/session/{id}/log`;
+   - that `location.workspaceID` is stripped from public responses;
+   - that `/api/model/default` leaves `data` out when there is no default;
+   - whether interrupting a parent stops its subagent sessions.
+
+---
+
+## 12. Upstream source map (opencode v2.6.4)
+
+Paths are under `packages/`.
+
+| Topic | Upstream source |
+|---|---|
+| API definition | `protocol/src/api.ts:147-211`; OpenAPI at `protocol/openapi.json` (175 paths) |
+| Basic auth | `server/src/auth.ts`, `server/src/middleware/authorization.ts` |
+| Location rules | `server/src/location.ts:73-110`, `server/src/middleware/session-location.ts` |
+| Sessions | `protocol/src/groups/session.ts`, `server/src/handlers/session.ts` |
+| Messages | `protocol/src/groups/message.ts`, `schema/src/session-message.ts` |
+| Prompt | `protocol/src/groups/session.ts:384-415`, `schema/src/prompt-input.ts` |
+| Permissions | `protocol/src/groups/permission.ts`, `core/src/permission.ts:395-458` |
+| Forms and questions | `schema/src/form.ts`, `core/src/tool/plugin/question.ts:50-133` |
+| Agents and models | `protocol/src/groups/{agent,model}.ts`, `schema/src/{agent,model}.ts` |
+| Events | `protocol/src/groups/event.ts:24-80`, `server/src/event-feed.ts`, `schema/src/session-event.ts`, `schema/src/event-manifest.ts` |
+| Reference reducer | `client/src/solid/data.ts:849-1660` (resync at 851-891, 2168-2390) |
+| Errors | `protocol/src/errors.ts` |
