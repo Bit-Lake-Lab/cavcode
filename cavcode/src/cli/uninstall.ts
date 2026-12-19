@@ -1,5 +1,5 @@
-// `cavcode uninstall`: stops the background service and, when idle, the model runtime; removes the binaries and the
-// PATH entry. Sessions, settings and the account stay unless --purge is given. The models are shared with CavChat
+// `cavcode uninstall`: stops the background service and, when idle, the model runtime; removes the binaries, the
+// installer's link and the PATH entry. Sessions, settings and the account stay unless --purge is given. The models are shared with CavChat
 // (cavchat-cloud docs/MODELS.md §1) and always stay.
 import { confirm, isCancel } from "@clack/prompts"
 import { Global } from "@opencode/util/global"
@@ -24,6 +24,35 @@ export function shellFiles(home = os.homedir()) {
     path.join(home, ".bash_profile"),
     path.join(home, ".profile"),
   ]
+}
+
+// Where install.sh may have linked `cavcode`: its candidates and every directory on PATH.
+export function linkDirs(home = os.homedir(), envPath = process.env.PATH ?? "") {
+  const dirs = [path.join(home, ".local", "bin"), path.join(home, "bin"), "/opt/homebrew/bin", "/usr/local/bin"]
+  return [...new Set([...dirs, ...envPath.split(path.delimiter)].filter(Boolean))]
+}
+
+// Removes the links named `cavcode` that point to `binary`, and nothing else: a `cavcode` that is not ours stays.
+export function removeLinks(binary: string, dirs: string[]) {
+  const same = (a: string, b: string) => {
+    if (a === b) return true
+    try {
+      return fs.realpathSync(a) === fs.realpathSync(b)
+    } catch {
+      return false
+    }
+  }
+  const removed: string[] = []
+  for (const dir of dirs) {
+    const link = path.join(dir, "cavcode")
+    try {
+      if (!fs.lstatSync(link).isSymbolicLink()) continue
+      if (!same(path.resolve(dir, fs.readlinkSync(link)), binary)) continue
+      fs.unlinkSync(link)
+      removed.push(link)
+    } catch {}
+  }
+  return removed
 }
 
 export function cleanShell(content: string) {
@@ -84,6 +113,8 @@ export async function uninstall(input: { readonly purge: boolean; readonly force
       if (next !== content) fs.writeFileSync(file, next)
     } catch {}
   }
+  if (managed && process.platform !== "win32")
+    for (const link of removeLinks(process.execPath, linkDirs())) line(`Removed the link ${link}`)
   if (managed) {
     if (process.platform === "win32") {
       line(`To finish, close this window and delete ${bin}`)

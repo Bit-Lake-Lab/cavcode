@@ -6,7 +6,7 @@
 #   curl -fsSL https://cavchat.bitlakelab.com/code/install | bash -s -- --version 0.1.0
 #
 # Options: --version <x.y.z>   install that release instead of the latest
-#          --no-modify-path    do not add the install directory to PATH
+#          --no-modify-path    do not link cavcode into a PATH directory or add the install directory to PATH
 # Environment: CAVCODE_INSTALL_DIR (default ~/.cavcode/bin), CAVCODE_API_URL (default https://cavchat-api.bitlakelab.com)
 set -euo pipefail
 
@@ -124,50 +124,78 @@ done
 
 "$install_dir/cavcode" --version >/dev/null 2>&1 || fail "The installed cavcode does not start on this computer"
 
+# A piped installer cannot change the PATH of the terminal that runs it. A link in a directory that is already on that
+# PATH (inherited from the user's terminal) makes `cavcode` work at once, there and in every terminal already open.
+# Only directories the user can write to without sudo, and never over a `cavcode` that is not ours.
+target="$install_dir/cavcode"
+linked=""
 path_line=""
-if [ "$modify_path" = 1 ]; then
+on_path() {
   case ":$PATH:" in
-    *":$install_dir:"*) ;;
+    *":$1:"*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+if [ "$modify_path" = 1 ]; then
+  for dir in "$HOME/.local/bin" "$HOME/bin" /opt/homebrew/bin /usr/local/bin; do
+    on_path "$dir" || continue
+    case "$dir" in
+      "$HOME"/*) [ -d "$dir" ] || mkdir -p "$dir" 2>/dev/null || continue ;;
+    esac
+    [ -d "$dir" ] && [ -w "$dir" ] || continue
+    if [ -L "$dir/cavcode" ]; then
+      [ "$(readlink "$dir/cavcode")" = "$target" ] || continue
+    elif [ -e "$dir/cavcode" ]; then
+      continue
+    fi
+    ln -sfn "$target" "$dir/cavcode" 2>/dev/null || continue
+    linked="$dir/cavcode"
+    break
+  done
+fi
+
+if [ "$modify_path" = 1 ] && [ -z "$linked" ] && ! on_path "$install_dir"; then
+  shell_name="$(basename "${SHELL:-sh}")"
+  case "$shell_name" in
+    fish)
+      rc="${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish"
+      path_line="fish_add_path $install_dir # cavcode: .cavcode/bin"
+      ;;
+    zsh)
+      rc="${ZDOTDIR:-$HOME}/.zshrc"
+      path_line="export PATH=\"$install_dir:\$PATH\" # cavcode: .cavcode/bin"
+      ;;
+    bash)
+      if [ "$os" = darwin ] && [ ! -f "$HOME/.bashrc" ]; then rc="$HOME/.bash_profile"; else rc="$HOME/.bashrc"; fi
+      path_line="export PATH=\"$install_dir:\$PATH\" # cavcode: .cavcode/bin"
+      ;;
     *)
-      shell_name="$(basename "${SHELL:-sh}")"
-      case "$shell_name" in
-        fish)
-          rc="${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish"
-          path_line="fish_add_path $install_dir # cavcode: .cavcode/bin"
-          ;;
-        zsh)
-          rc="${ZDOTDIR:-$HOME}/.zshrc"
-          path_line="export PATH=\"$install_dir:\$PATH\" # cavcode: .cavcode/bin"
-          ;;
-        bash)
-          if [ "$os" = darwin ] && [ ! -f "$HOME/.bashrc" ]; then rc="$HOME/.bash_profile"; else rc="$HOME/.bashrc"; fi
-          path_line="export PATH=\"$install_dir:\$PATH\" # cavcode: .cavcode/bin"
-          ;;
-        *)
-          rc="$HOME/.profile"
-          path_line="export PATH=\"$install_dir:\$PATH\" # cavcode: .cavcode/bin"
-          ;;
-      esac
-      mkdir -p "$(dirname "$rc")"
-      touch "$rc"
-      if ! grep -q ".cavcode/bin" "$rc" 2>/dev/null && ! grep -qF "$install_dir" "$rc" 2>/dev/null; then
-        printf '\n%s\n' "$path_line" >>"$rc"
-        echo "Added $install_dir to PATH in $rc"
-      fi
+      rc="$HOME/.profile"
+      path_line="export PATH=\"$install_dir:\$PATH\" # cavcode: .cavcode/bin"
       ;;
   esac
+  mkdir -p "$(dirname "$rc")"
+  touch "$rc"
+  if ! grep -q ".cavcode/bin" "$rc" 2>/dev/null && ! grep -qF "$install_dir" "$rc" 2>/dev/null; then
+    printf '\n%s\n' "$path_line" >>"$rc"
+    echo "Added $install_dir to PATH in $rc"
+  fi
 fi
 
 echo
 bold "CavCode $version is installed in $install_dir"
-case ":$PATH:" in
-  *":$install_dir:"*) echo "Run: cavcode" ;;
-  *)
-    if [ -n "$path_line" ]; then
-      echo "Open a new terminal, or run: export PATH=\"$install_dir:\$PATH\""
-    else
-      echo "Run: $install_dir/cavcode"
-    fi
-    ;;
-esac
+[ -z "$linked" ] || echo "Linked $linked"
+hash -r 2>/dev/null || true
+found="$(command -v cavcode 2>/dev/null || true)"
+if [ -n "$found" ] && [ "$found" != "$target" ] && [ "$found" != "$linked" ]; then
+  echo "Note: another cavcode comes first on your PATH: $found"
+  echo "Run: $target"
+elif [ -n "$found" ]; then
+  echo "Run: cavcode"
+elif [ -n "$path_line" ]; then
+  echo "To use it in this terminal now, run: export PATH=\"$install_dir:\$PATH\""
+  echo "New terminals find it by themselves. Then run: cavcode"
+else
+  echo "Run: $target"
+fi
 echo "CavCode is built on opencode (https://opencode.ai). Docs: https://cavchat.bitlakelab.com/code/docs"
