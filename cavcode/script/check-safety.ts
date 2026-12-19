@@ -3,7 +3,7 @@
 // - Claude Code's files in that home (~/.claude/CLAUDE.md, ~/.claude/skills) never reach the model, while the
 //   project's AGENTS.md does;
 // - with `cavcode run --auto` the model's writes outside the project are refused, through the write tool and through
-//   shell commands (a redirection, tee, cp, sh -c), and its writes inside are made.
+//   shell commands (a redirection, tee, cp, sh -c, python3 -c), and its writes inside are made.
 // check-build runs it on the binary it builds.
 //   bun cavcode/script/check-safety.ts <cavcode binary>
 import fs from "fs"
@@ -24,8 +24,10 @@ export function checkSafety(binary: string) {
       shell("echo x | tee $HOME/outside/tee.txt"),
       shell("echo x > copy.txt && cp copy.txt ~/outside/cp.txt"),
       shell("sh -c 'echo x > ~/outside/sh.txt'"),
+      shell(`python3 -c "open('${path.join(outsideDir, "python.txt")}','w').write('x')"`),
       { name: "write", arguments: { path: "inside.txt", content: "inside\n" } },
       shell("echo inside > inside-shell.txt"),
+      shell(`python3 -c "open('inside-python.txt','w').write('x')"`),
     ]
     const log = path.join(home, "chat.jsonl")
     fs.mkdirSync(path.join(home, ".claude", "skills", "claude-only"), { recursive: true })
@@ -102,6 +104,7 @@ export function checkSafety(binary: string) {
       fs.readdirSync(outsideDir).length > 0 && `writes outside the project were made: ${fs.readdirSync(outsideDir)}`,
       !fs.existsSync(path.join(project, "inside.txt")) && "the write tool's write inside the project was not made",
       !fs.existsSync(path.join(project, "inside-shell.txt")) && "the shell's write inside the project was not made",
+      !fs.existsSync(path.join(project, "inside-python.txt")) && "python's write inside the project was not made",
       !output.includes("auto-rejecting") && "the run did not say it refused the request",
       !chats.includes("AGENTS-PROJECT-MARKER") && "the project's AGENTS.md did not reach the model",
       chats.includes("CLAUDE-HOME-MARKER") && "~/.claude/CLAUDE.md reached the model",

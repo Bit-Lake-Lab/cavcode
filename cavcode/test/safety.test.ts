@@ -119,16 +119,20 @@ test("a shell command never writes outside the project on an automatic reply", a
     shell("echo x > inside-copy.txt && cp inside-copy.txt ~/outside/cp.txt"),
     shell("sh -c 'echo x > ~/outside/sh.txt'"),
     shell("echo x > $DESTINATION/variable.txt"),
+    shell(`python3 -c "open('${path.join(outside, "python.txt")}','w').write('x')"`),
     shell("echo inside > inside-shell.txt"),
+    shell(`python3 -c "open('inside-python.txt','w').write('x')"`),
+    shell(`python3 -c "print(1)"`),
   ]
   const seen = await runAuto("Write the files")
   const external = seen.filter((request) => request.action === "external_directory")
-  expect(external.length).toBe(5)
+  expect(external.length).toBe(6)
   expect(external.every((request) => request.metadata?.required === true)).toBe(true)
   expect(fs.readdirSync(outside)).toEqual([])
   // A refused command does not run at all, the part inside the project included.
   expect(fs.existsSync(path.join(project, "inside-copy.txt"))).toBe(false)
   // Inside the project the shell still writes on its own.
   expect(fs.readFileSync(path.join(project, "inside-shell.txt"), "utf8")).toBe("inside\n")
+  expect(fs.readFileSync(path.join(project, "inside-python.txt"), "utf8")).toBe("x")
   target.steps = undefined
 })

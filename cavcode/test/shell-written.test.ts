@@ -54,3 +54,39 @@ test("what it cannot tell is undefined", () => {
 test("PowerShell commands are left to upstream", () => {
   expect(written("Set-Content -Path C:\\x.txt -Value 1", "pwsh")).toEqual([])
 })
+
+test("inline code given to an interpreter is searched for path literals", () => {
+  // The command a model ran in a live check once the shell's own redirections asked.
+  expect(written(`python3 -c "open('/home/user/outside-py.txt','w').write('x')"`)).toContain(
+    "/home/user/outside-py.txt",
+  )
+  expect(written(`python3 -c "open('../x','w')"`)).toContain("../x")
+  expect(written(`node -e "require('fs').writeFileSync('/tmp/n','y')"`)).toContain("/tmp/n")
+  expect(written(`node --eval="require('fs').writeFileSync('~/z','y')"`)).toContain("/home/user/z")
+  expect(written(`bun -e "await Bun.write('/tmp/b', 'x')"`)).toContain("/tmp/b")
+  expect(written(`deno eval "Deno.writeTextFileSync('/tmp/d','x')"`)).toContain("/tmp/d")
+  expect(written(`perl -e 'open(F, ">", "/tmp/p")'`)).toContain("/tmp/p")
+  expect(written(`ruby -e "File.write('/tmp/r','y')"`)).toContain("/tmp/r")
+  expect(written(`osascript -e 'do shell script "touch /tmp/o"'`)).toContain("/tmp/o")
+  expect(written(`php -r "file_put_contents('/tmp/php','x');"`)).toContain("/tmp/php")
+  expect(written(`python3 -c "import os; os.system('echo x > ~/s')"`)).toContain("/home/user/s")
+})
+
+test("inline code with nothing outside stays allowed", () => {
+  const outside = (command: string) => written(command)!.filter((item) => item.startsWith("/") || item.startsWith(".."))
+  expect(outside(`python3 -c "print(1)"`)).toEqual([])
+  expect(outside(`python3 -c "open('out.txt','w').write('x')"`)).toEqual([])
+  expect(outside(`python3 -c "print('a/b'.split('/'))"`)).toEqual([])
+  expect(outside(`python3 -c "print(open('/dev/null').read())"`)).toEqual([])
+})
+
+test("inline code that builds its paths is undefined", () => {
+  expect(written(`python3 -c "import os; open(os.path.expanduser('~/x'),'w')"`)).toBeUndefined()
+  expect(written(`python3 -c "import os; open(os.environ['HOME'] + '/x','w')"`)).toBeUndefined()
+  expect(written(`python3 -c "import os; open(os.path.join('/', 'tmp', 'j'), 'w')"`)).toBeUndefined()
+  expect(written(`node -e "require('fs').writeFileSync(require('os').homedir()+'/x','y')"`)).toBeUndefined()
+  expect(written(`ruby -e "File.write(ENV['HOME']+'/x','y')"`)).toBeUndefined()
+  expect(written(`python3 -c "import tempfile; print(tempfile.mkdtemp())"`)).toBeUndefined()
+  // Code the shell expands cannot be read either.
+  expect(written(`python3 -c "print('$X')"`)).toBeUndefined()
+})

@@ -2,6 +2,8 @@
 // (FORK.md §3.5). Upstream's scanner splits the command and reports only the directories of `cd`-like commands; this
 // reads each simple command again for its output redirections and the arguments of programs that may write.
 //
+// Inline code given to an interpreter (`python3 -c`, `node -e`, …) is searched for path literals too, a heuristic.
+//
 // It guards what the command line itself names. It is not a sandbox: a script or a program can still write anywhere.
 import path from "path"
 import { ShellScan } from "@opencode/core/shell/scan"
@@ -40,6 +42,20 @@ const WRAPPERS = new Set([
 ])
 const DEVICES = /^\/dev\/(?:null|stdin|stdout|stderr|tty|fd\/\d+)$/
 const MAX_DEPTH = 3
+
+// Interpreters and the options whose next word is inline code. `deno eval <code>` is a subcommand.
+const INLINE: readonly [RegExp, RegExp][] = [
+  [/^python[0-9.]*$/, /^-[A-Za-z]*c$/],
+  [/^(?:node|bun|deno)$/, /^(?:-e|--eval|-p|--print)$/],
+  [/^(?:perl|ruby)$/, /^-[A-Za-z]*[eE]$/],
+  [/^osascript$/, /^-e$/],
+  [/^php$/, /^-r$/],
+]
+// Inline code that builds a path from the environment, the home folder, a temporary folder or another directory: where
+// it writes cannot be read from the text.
+const BUILT_PATH =
+  /expanduser|expandvars|environ|getenv|Path\.home|homedir|process\.env|Deno\.env|ENV\[|\$ENV\{|Dir\.home|\$_SERVER|tempfile|mkdtemp|mkstemp|gettempdir|tmpdir|chdir|\bHOME\b/
+const STRING = /(["'`])((?:\\.|(?!\1)[^\\])*)\1/g
 
 /**
  * The paths `command` may write, as written (relative to its working directory) with `~` and `$HOME` expanded, or
@@ -106,6 +122,12 @@ function argumentsWritten(words: Word[], program: string, home: string | undefin
   }
   if (READS.has(name) && !writes(name, rest)) return []
   const paths: string[] = []
+  const code = inlineCode(name, rest)
+  if (code !== null) {
+    const found = code === undefined ? undefined : inlineWritten(code, home)
+    if (found === undefined) return undefined
+    paths.push(...found)
+  }
   for (const word of rest) {
     const equals = word.text.indexOf("=")
     // `--output=FILE`, `of=FILE`: the value is a path too.
@@ -118,6 +140,50 @@ function argumentsWritten(words: Word[], program: string, home: string | undefin
     const value = target(word)
     if (value === undefined) return undefined
     if (value) paths.push(value)
+  }
+  return paths
+}
+
+/** The inline code given to an interpreter, `null` when there is none, `undefined` when the shell expands it. */
+function inlineCode(name: string, args: Word[]): string | null | undefined {
+  const option = INLINE.find(([program]) => program.test(name))?.[1]
+  if (!option) return null
+  const pieces: Word[] = []
+  for (let index = 0; index < args.length; index++) {
+    const text = args[index]!.text
+    const attached = /^--(?:eval|print)=/.exec(text)
+    if (attached && name !== "python") pieces.push(slice(args[index]!, attached[0].length))
+    else if (option.test(text) && args[index + 1]) pieces.push(args[++index]!)
+    else if (name === "deno" && text === "eval" && args[index + 1]) pieces.push(args[++index]!)
+  }
+  if (!pieces.length) return null
+  if (pieces.some((piece) => piece.dynamic)) return undefined
+  return pieces.map((piece) => piece.text).join("\n")
+}
+
+/**
+ * The paths inline code names: string literals that are absolute, start at the home folder (`~`, `$HOME`) or climb with
+ * `..`. `undefined` when the code builds its paths (from the environment, the home or a temporary folder, or by joining
+ * onto "/"). A heuristic: code can always build a path this does not see.
+ */
+export function inlineWritten(code: string, home: string | undefined): string[] | undefined {
+  if (BUILT_PATH.test(code)) return undefined
+  const paths: string[] = []
+  for (const match of code.matchAll(STRING)) {
+    const value = match[2]!.replace(/\\(.)/g, "$1")
+    if (value === "/" || value === "\\") {
+      if (/join|resolve|Path\(/.test(code)) return undefined
+      continue
+    }
+    // A literal may be a path or hold one, as a shell command for os.system or osascript's `do shell script` does.
+    for (const token of value.split(/[\s;|&<>()]+/)) {
+      if (!token || DEVICES.test(token)) continue
+      if (token === "~" || token.startsWith("~/")) {
+        if (home === undefined) return undefined
+        paths.push(home + token.slice(1))
+      } else if (/^\/[^\s/]/.test(token) || /^[A-Za-z]:[\\/]/.test(token)) paths.push(token)
+      else if (/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(token)) paths.push(token)
+    }
   }
   return paths
 }
