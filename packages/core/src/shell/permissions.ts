@@ -5,6 +5,7 @@ import { Effect, Result, Schema } from "effect"
 import { FileAccess } from "../file-access.js"
 import { PermissionPolicy } from "../permission/policy.js"
 import { ShellParse } from "./parse.js"
+import { CavcodeShell } from "@cavcode/cavcode/hooks/shell" // cavcode:
 
 export class UnverifiableError extends Schema.TaggedError<UnverifiableError>()("ShellPermissions.UnverifiableError", {
   reason: Schema.String,
@@ -48,7 +49,12 @@ export const requests = Effect.fnUntraced(function* <E>(
   const directories = yield* Effect.forEach(parsed.directories, (directory) =>
     access.resolve({ path: directory, base: input.target, kind: "directory" }),
   )
-  const external = FileAccess.externalDirectoryRequest([input.target, ...directories])
+  const home = input.target.environment.local ? Global.Path.home : undefined
+  const written = CavcodeShell.written(input.command, input.program, home) // cavcode: what it writes, or undefined
+  const files = yield* Effect.forEach(written ?? [], (file) => access.resolve({ path: file, base: input.target }))
+  const external = written // cavcode: a target outside the project asks like a cd there
+    ? FileAccess.externalDirectoryRequest([input.target, ...directories, ...files])
+    : CavcodeShell.anywhere
   const command =
     parsed.commands.length > 0 || input.once
       ? {

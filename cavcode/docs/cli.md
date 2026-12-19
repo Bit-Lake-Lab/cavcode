@@ -152,7 +152,10 @@ no `CLAUDE.md`, no `~/.claude` and no `.claude` folders.
 ### Paths outside the project
 
 Reading, writing or running a command on a path outside the project always
-asks first, also in an auto-accept session of the interface. `cavcode run
+asks first, also in an auto-accept session of the interface. For shell
+commands this means a redirection or a file argument outside the project, or
+a target CavCode cannot work out (such as `> $DIR/file`); reading files
+outside the project from the shell does not ask. `cavcode run
 --auto` refuses it, and so does `cavcode run` without `--auto`. To let CavCode
 use a folder outside the project without asking, allow it in the
 `permissions` of `opencode.json`:
