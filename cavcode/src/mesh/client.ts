@@ -1,4 +1,6 @@
-// The runtime's model routes (contract §1): catalog, installed models, pull with progress, delete, status.
+// The runtime's model routes (contract §1, cavchat-cloud docs/MODELS.md §3): catalog, installed models, pull with
+// progress, delete, status. The runtime is shared with CavChat, whose catalog also has models CavCode cannot use: only
+// the models whose `products` has `code` are listed here.
 import os from "os"
 import { Paths } from "../paths"
 import { readJson, writeJson } from "../util/json-file"
@@ -9,8 +11,36 @@ import {
   type InstalledModel,
   MeshError,
   type PullProgress,
+  type Recommended,
   type Sampling,
+  type Status,
 } from "./types"
+
+/** A model CavCode offers: one the catalog gives to CavCode. Entries without `products` (older catalogs) are all ours. */
+export function forCode(entry: { readonly products?: readonly string[] }) {
+  return !Array.isArray(entry.products) || entry.products.includes("code")
+}
+
+/** True when CavChat lists the model too, so removing it in CavCode removes it there as well. */
+export function sharedWithChat(entry: { readonly products?: readonly string[] } | undefined) {
+  return Array.isArray(entry?.products) && entry.products.includes("chat")
+}
+
+/** What removing a model means, for the confirmation (MODELS.md §4). */
+export function removalMessage(entry: CatalogModel | undefined) {
+  const space = formatBytes(entry?.size_bytes) || "its space"
+  return sharedWithChat(entry)
+    ? `CavChat uses it too: it is removed there as well. This frees ${space}. You can download it again later.`
+    : `This frees ${space}. You can download it again later.`
+}
+
+/** The first-run tier of an entry for CavCode: `recommended.code` (catalog v4), or the single value of older ones. */
+export function tier(entry: CatalogModel): Recommended | undefined {
+  const value = entry.recommended
+  if (!value) return undefined
+  if (typeof value === "string") return value
+  return value.code ?? undefined
+}
 
 async function call(endpoint: Endpoint, route: string, init: RequestInit = {}) {
   const response = await fetch(`${endpoint.url}${route}`, {
@@ -34,12 +64,14 @@ async function call(endpoint: Endpoint, route: string, init: RequestInit = {}) {
   throw new MeshError(code, message, response.status)
 }
 
+/** The catalog entries CavCode offers. */
 export async function catalog(endpoint?: Endpoint): Promise<CatalogModel[]> {
   const response = await call(endpoint ?? (await ensure()), "/v1/catalog")
   const body = (await response.json()) as { models?: CatalogModel[] }
-  return body.models ?? []
+  return (body.models ?? []).filter(forCode)
 }
 
+/** Every installed model, CavChat's own included (`GET /v1/models`). */
 export async function installed(endpoint?: Endpoint): Promise<InstalledModel[]> {
   const response = await call(endpoint ?? (await ensure()), "/v1/models")
   const body = (await response.json()) as { data?: InstalledModel[] }
@@ -52,11 +84,7 @@ export async function remove(id: string, endpoint?: Endpoint) {
 
 export async function status(endpoint?: Endpoint) {
   const response = await call(endpoint ?? (await ensure()), "/v1/status")
-  return (await response.json()) as {
-    loaded_model?: string | null
-    device?: string
-    pulls?: { model?: string; phase?: string; bytes_done?: number; bytes_total?: number }[]
-  }
+  return (await response.json()) as Status
 }
 
 /** Downloads a model, reporting progress. A pull already running for the model is joined. */
@@ -94,11 +122,13 @@ function parse(data: string): unknown {
   }
 }
 
-export async function* sse(response: Response) {
+/** Server-sent events of a response. `onChunk` runs on every chunk received, keep-alive comments included. */
+export async function* sse(response: Response, onChunk?: () => void) {
   if (!response.body) return
   const decoder = new TextDecoder()
   let buffer = ""
   for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+    onChunk?.()
     buffer += decoder.decode(chunk, { stream: true }).replaceAll("\r\n", "\n")
     let index: number
     while ((index = buffer.indexOf("\n\n")) !== -1) {
@@ -143,32 +173,64 @@ function capability(value: InstalledModel["capabilities"], name: "tools" | "visi
   return (value as Record<string, boolean | undefined> | undefined)?.[name]
 }
 
+/** The cache of the installed models CavCode can use, from the runtime's list and CavCode's catalog entries. */
+export function build(models: readonly InstalledModel[], entries: readonly CatalogModel[]): Cache {
+  const byId = new Map(entries.map((entry) => [entry.id, entry]))
+  return {
+    updated: Date.now(),
+    catalog: entries,
+    models: models
+      // Without `products` on the runtime's entry, a model is CavCode's when its catalog lists it (or, with no catalog
+      // at all, offline and never fetched, when nothing says otherwise).
+      .filter((model) => (model.products ? forCode(model) : byId.has(model.id) || !entries.length))
+      .map((model) => {
+        const entry = byId.get(model.id)
+        return {
+          id: model.id,
+          name: entry?.name ?? model.id,
+          family: entry?.family,
+          context: model.context_length ?? entry?.context_length ?? 32_768,
+          tools: capability(model.capabilities, "tools") ?? entry?.capabilities?.tools ?? true,
+          vision: capability(model.capabilities, "vision") ?? entry?.capabilities?.vision ?? false,
+          reasoning: capability(model.capabilities, "reasoning") ?? entry?.capabilities?.reasoning ?? false,
+          ...(entry?.sampling ? { sampling: entry.sampling } : {}),
+        }
+      }),
+  }
+}
+
+function store(next: Cache) {
+  const previous = cached()
+  if (
+    JSON.stringify(previous.models) !== JSON.stringify(next.models) ||
+    JSON.stringify(previous.catalog) !== JSON.stringify(next.catalog)
+  )
+    writeJson(Paths.models, next)
+  return next
+}
+
 /** Refreshes the cache file from the running runtime. */
 export async function sync(endpoint?: Endpoint) {
   const live = endpoint ?? (await ensure())
   const [models, entries] = await Promise.all([installed(live), catalog(live).catch(() => cached().catalog ?? [])])
-  const byId = new Map(entries.map((entry) => [entry.id, entry]))
-  const next: Cache = {
-    updated: Date.now(),
-    catalog: entries,
-    models: models.map((model) => {
-      const entry = byId.get(model.id)
-      return {
-        id: model.id,
-        name: entry?.name ?? model.id,
-        family: entry?.family,
-        context: model.context_length ?? entry?.context_length ?? 32_768,
-        tools: capability(model.capabilities, "tools") ?? entry?.capabilities?.tools ?? true,
-        vision: capability(model.capabilities, "vision") ?? entry?.capabilities?.vision ?? false,
-        reasoning: capability(model.capabilities, "reasoning") ?? entry?.capabilities?.reasoning ?? false,
-        ...(entry?.sampling ? { sampling: entry.sampling } : {}),
-      }
-    }),
+  return store(build(models, entries))
+}
+
+const lookedUp = new Set<string>()
+
+/**
+ * Updates the cache file from the installed list of an `installed` event (MODELS.md §4). The cached catalog names the
+ * models; a model it does not know (new in the catalog, or CavChat's own) sends CavCode to the runtime's catalog once.
+ */
+export async function applyInstalled(models: readonly InstalledModel[], endpoint: Endpoint) {
+  let entries = cached().catalog ?? []
+  const known = new Set(entries.map((entry) => entry.id))
+  const unknown = models.filter((model) => !known.has(model.id) && forCode(model) && !lookedUp.has(model.id))
+  if (!entries.length || unknown.length) {
+    for (const model of unknown) lookedUp.add(model.id)
+    entries = await catalog(endpoint).catch(() => entries)
   }
-  const previous = cached()
-  if (JSON.stringify(previous.models) !== JSON.stringify(next.models) || !previous.catalog)
-    writeJson(Paths.models, next)
-  return next
+  return store(build(models, entries))
 }
 
 export const ramGb = () => os.totalmem() / 1024 ** 3
@@ -186,7 +248,7 @@ export function offered(entries: readonly CatalogModel[]) {
 export function recommended(entries: readonly CatalogModel[]) {
   const fits = offered(entries)
   const size = (entry: CatalogModel) => entry.size_bytes ?? (entry.min_ram_gb ?? 0) * 1e9
-  const picks = fits.filter((entry) => entry.recommended).sort((a, b) => size(b) - size(a))
+  const picks = fits.filter((entry) => tier(entry)).sort((a, b) => size(b) - size(a))
   if (picks[0]) return picks[0]
   return [...fits].sort((a, b) => size(a) - size(b))[0]
 }

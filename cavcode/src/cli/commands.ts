@@ -17,16 +17,27 @@ export const Models = Spec.make("models", {
   commands: [
     Spec.make("list", { description: "List the models", params: listParams() }),
     Spec.make("pull", { description: "Download a model", params: { id: modelID() } }),
-    Spec.make("rm", { description: "Delete a downloaded model", aliases: ["remove"], params: { id: modelID() } }),
+    Spec.make("rm", {
+      description: "Delete a downloaded model (CavChat shares the models, so it is gone there too)",
+      aliases: ["remove"],
+      params: {
+        id: modelID(),
+        force: Flag.Boolean("force").pipe(
+          Flag.withAlias("f"),
+          Flag.withDescription("Skip the confirmation"),
+          Flag.withDefault(false),
+        ),
+      },
+    }),
     Spec.make("use", { description: "Make a downloaded model the default", params: { id: modelID() } }),
   ],
 })
 
 export const Uninstall = Spec.make("uninstall", {
-  description: "Uninstall CavCode, keeping sessions, settings and models unless --purge is given",
+  description: "Uninstall CavCode, keeping sessions and settings unless --purge is given; models always stay",
   params: {
     purge: Flag.Boolean("purge").pipe(
-      Flag.withDescription("Also delete sessions, settings, the account and the downloaded models"),
+      Flag.withDescription("Also delete sessions, settings and the account (the models are shared with CavChat)"),
       Flag.withDefault(false),
     ),
     force: Flag.Boolean("force").pipe(

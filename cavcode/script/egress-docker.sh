@@ -38,7 +38,7 @@ cavcode --version | tee /out/version.txt
 dnsmasq --log-queries --log-facility=/out/dns.log --server=1.1.1.1 --listen-address=127.0.0.1 --bind-interfaces --no-resolv
 echo "nameserver 127.0.0.1" > /etc/resolv.conf
 mkdir -p $HOME/.local/share/cavcode && cp /account/account.json /account/device.json $HOME/.local/share/cavcode/
-[ -n "$MODELS" ] && export CAVCODE_MODELS_DIR=$MODELS
+[ -n "$MODELS" ] && export CAVCHAT_RUNTIME_DIR=$MODELS
 cavcode whoami
 cavcode models --all | tee /out/models.txt
 if [ -z "$MODEL" ]; then MODEL=$(awk "/recommended/ {print \$1; exit}" /out/models.txt); fi

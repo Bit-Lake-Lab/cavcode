@@ -14,6 +14,7 @@ process.env.CAVCODE_IDENTITY_URL = cloud.url
 process.env.CAVCODE_SECURETOKEN_URL = cloud.url
 
 const { AccountStore } = await import("../src/account/store")
+const { Brand } = await import("../src/brand")
 const { RemoteHost } = await import("../src/remote/host")
 const { RemoteStatusFile } = await import("../src/remote/status")
 const { fragments } = await import("../src/remote/tunnel")
@@ -97,7 +98,7 @@ test("the host registers with its name, key and protocol, and reports it", async
   const registered = [...cloud.hosts.values()][0]
   expect(registered?.name).toBe("Test Mac")
   expect(registered?.project).toBeUndefined()
-  expect(cloud.calls).toContain("host headers cli 0.1.0")
+  expect(cloud.calls).toContain(`host headers cli ${Brand.version}`)
   const status = RemoteStatusFile.read()
   expect(status).toMatchObject({ state: "connected", hostID: registered!.id, name: "Test Mac" })
   expect(status!.fingerprint).toMatch(/^[0-9a-f]{4}( [0-9a-f]{4}){3}$/)

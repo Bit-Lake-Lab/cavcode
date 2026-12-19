@@ -1,19 +1,30 @@
-// `cavcode models`: list, pull, rm, use (FORK.md §6).
+// `cavcode models`: list, pull, rm, use (FORK.md §6). The models are shared with CavChat (cavchat-cloud
+// docs/MODELS.md): a download started there shows as downloading here, and `rm` removes a model from both.
+import { confirm, isCancel } from "@clack/prompts"
 import { MeshClient } from "../mesh/client"
-import type { CatalogModel, PullProgress } from "../mesh/types"
+import type { CatalogModel, PullProgress, Status } from "../mesh/types"
 import { Settings } from "../settings"
 import { line, style, table } from "./output"
 
-function describe(entry: CatalogModel, installed: Set<string>, ram: number) {
+type Pulls = NonNullable<Status["pulls"]>
+
+function describe(entry: CatalogModel, installed: Set<string>, ram: number, pulls: Pulls) {
   if (installed.has(entry.id))
     return entry.update_available ? style.yellow("update available") : style.green("installed")
+  const pull = pulls.find((item) => item.model === entry.id)
+  if (pull) {
+    const share = pull.bytes_total ? ` ${Math.floor(((pull.bytes_done ?? 0) / pull.bytes_total) * 100)}%` : ""
+    return style.cyan(`downloading${share}`)
+  }
   if (entry.min_ram_gb && entry.min_ram_gb > ram + 0.5) return style.dim(`needs ${entry.min_ram_gb} GB of memory`)
-  return entry.recommended ? `recommended (${entry.recommended})` : ""
+  const tier = MeshClient.tier(entry)
+  return tier ? `recommended (${tier})` : ""
 }
 
 export async function list(input: { readonly json: boolean; readonly all: boolean }) {
   const catalog = await MeshClient.catalog()
   const sync = await MeshClient.sync()
+  const pulls = (await MeshClient.status().catch(() => undefined))?.pulls ?? []
   const installed = new Set(sync.models.map((model) => model.id))
   const ram = MeshClient.ramGb()
   const entries = input.all
@@ -46,7 +57,7 @@ export async function list(input: { readonly json: boolean; readonly all: boolea
       entry.name ?? entry.id,
       MeshClient.formatBytes(entry.size_bytes),
       entry.context_length ? `${Math.round(entry.context_length / 1024)}k` : "",
-      describe(entry, installed, ram),
+      describe(entry, installed, ram, pulls),
     ]),
   ])
   if (!installed.size) {
@@ -88,7 +99,23 @@ export async function pull(input: { readonly id: string }) {
   line(`${style.green("Ready:")} ${entry.id}${settings.model ? "" : " (now the default model)"}`)
 }
 
-export async function remove(input: { readonly id: string }) {
+export async function remove(input: { readonly id: string; readonly force: boolean }) {
+  const before = await MeshClient.sync()
+  if (!before.models.some((model) => model.id === input.id))
+    throw new Error(`${input.id} is not installed. See the installed models with: cavcode models`)
+  const entry = before.catalog?.find((item) => item.id === input.id)
+  if (!input.force) {
+    const name = entry?.name ?? input.id
+    if (!process.stdin.isTTY)
+      throw new Error(
+        MeshClient.sharedWithChat(entry)
+          ? `CavChat uses ${name} too, and removing it removes it there as well. Use --force to remove it without asking.`
+          : `Use --force to remove ${name} without an interactive terminal.`,
+      )
+    line(MeshClient.removalMessage(entry))
+    const accepted = await confirm({ message: `Remove ${name}?`, initialValue: false })
+    if (isCancel(accepted) || !accepted) return line("Cancelled")
+  }
   await MeshClient.remove(input.id)
   await MeshClient.sync()
   if (Settings.read().model === input.id) Settings.update(({ model: _model, ...rest }) => rest)

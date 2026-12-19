@@ -1,8 +1,18 @@
 // Where CavCode keeps its own files. Upstream's directories are already CavCode's (H1: packages/util/src/global.ts).
+import os from "os"
 import path from "path"
 import { Global } from "@opencode/util/global"
 
 const env = (name: string) => process.env[name]?.trim() || undefined
+
+/** `$XDG_DATA_HOME/cavchat/runtime`, else `~/.local/share/cavchat/runtime`; on Windows always under the profile. */
+function defaultRuntime() {
+  const base =
+    process.platform === "win32"
+      ? path.join(os.homedir(), ".local", "share")
+      : (env("XDG_DATA_HOME") ?? path.join(os.homedir(), ".local", "share"))
+  return path.join(base, "cavchat", "runtime")
+}
 
 export const Paths = {
   get data() {
@@ -26,15 +36,32 @@ export const Paths = {
   get settings() {
     return path.join(this.config, "cavcode.json")
   },
-  /** The model runtime's data directory: models and its state file. */
-  get mesh() {
-    return env("CAVCODE_MODELS_DIR") ?? path.join(Global.Path.data, "mesh")
+  /**
+   * The model runtime's folder, shared with CavChat (cavchat-cloud docs/MODELS.md §1): the models, the runtime's state
+   * file and lock, its log and the optional config.json. Only the runtime itself opens the store in it.
+   */
+  get runtime() {
+    return env("CAVCHAT_RUNTIME_DIR") ?? env("CAVCODE_MODELS_DIR") ?? defaultRuntime()
   },
-  get meshState() {
-    return path.join(this.mesh, "serve.json")
+  /** True when no variable moves the runtime folder: only then does CavCode 0.1.0's folder move into it. */
+  get runtimeIsDefault() {
+    return !env("CAVCHAT_RUNTIME_DIR") && !env("CAVCODE_MODELS_DIR")
   },
-  get meshLog() {
-    return path.join(Global.Path.log, "mesh.log")
+  /** `{"pid","url","token","version","api"}`, written by the runtime when it is ready. */
+  get runtimeState() {
+    return path.join(this.runtime, "serve.json")
+  },
+  /** Optional `{"source": "<url or path>"}`: the model hub both apps start the runtime with. */
+  get runtimeConfig() {
+    return path.join(this.runtime, "config.json")
+  },
+  /** The runtime's output, appended by whichever app started it. */
+  get runtimeLog() {
+    return path.join(this.runtime, "serve.log")
+  },
+  /** Where CavCode 0.1.0 kept its models; moved to the shared folder on first run. */
+  get legacyMesh() {
+    return path.join(Global.Path.data, "mesh")
   },
   /** The installed models as last seen, so the provider never has to wake the runtime to list them. */
   get models() {

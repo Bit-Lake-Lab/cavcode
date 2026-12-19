@@ -1,5 +1,6 @@
-// `cavcode uninstall`: stops the background service and the model runtime, removes the binaries and the PATH entry.
-// Sessions, settings, the account and the models stay unless --purge is given.
+// `cavcode uninstall`: stops the background service and, when idle, the model runtime; removes the binaries and the
+// PATH entry. Sessions, settings and the account stay unless --purge is given. The models are shared with CavChat
+// (cavchat-cloud docs/MODELS.md §1) and always stay.
 import { confirm, isCancel } from "@clack/prompts"
 import { Global } from "@opencode/util/global"
 import fs from "fs"
@@ -47,21 +48,26 @@ export async function uninstall(input: { readonly purge: boolean; readonly force
   const bin = path.dirname(process.execPath)
   const managed = path.basename(path.dirname(bin)) === ".cavcode" && path.basename(bin) === "bin"
   line(style.bold("Uninstall CavCode"))
-  line(`  Background service and model runtime: stopped`)
+  line(`  Background service: stopped (the model runtime too, unless CavChat is using it)`)
   line(`  Cache: ${Global.Path.cache}`)
   if (managed) line(`  Programs: ${bin}`)
   if (input.purge) {
-    line(`  Sessions, account and models: ${Global.Path.data}`)
+    line(`  Sessions and account: ${Global.Path.data}`)
     line(`  Settings: ${Paths.config}`)
     line(`  State: ${Global.Path.state}`)
-  } else line(style.dim("  Sessions, settings, the account and the models stay (use --purge to delete them)."))
+  } else line(style.dim("  Sessions, settings and the account stay (use --purge to delete them)."))
+  line(
+    style.dim(
+      `  The models stay, CavChat shares them (${Paths.runtime}): to delete one, run cavcode models rm <id> first.`,
+    ),
+  )
   if (!input.force) {
     if (!process.stdin.isTTY) throw new Error("Use --force to uninstall without an interactive terminal.")
     const accepted = await confirm({ message: "Uninstall CavCode?", initialValue: false })
     if (isCancel(accepted) || !accepted) return line("Cancelled")
   }
   await stopService()
-  await Mesh.stop().catch(() => undefined)
+  await Mesh.stopIfIdle().catch(() => undefined)
   await Bun.sleep(500)
   const remove = (target: string) =>
     fs.rmSync(target, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 })

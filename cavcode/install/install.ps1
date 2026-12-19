@@ -58,10 +58,8 @@ try {
   if (-not (Test-Path (Join-Path $extract 'cavcode.exe'))) { throw 'The archive does not contain cavcode.exe.' }
 
   New-Item -ItemType Directory -Force -Path $installDir | Out-Null
-  # The runtime may be serving a model; stop it so its binary can be replaced.
-  Get-Process -Name 'cavs-mesh' -ErrorAction SilentlyContinue |
-    Where-Object { $_.Path -and $_.Path.StartsWith($installDir, [StringComparison]::OrdinalIgnoreCase) } |
-    Stop-Process -Force -ErrorAction SilentlyContinue
+  # A running model runtime is left alone (CavChat may be using it): its exe is renamed below, not overwritten, and it
+  # stops by itself once idle; the next request after that starts the new one.
   foreach ($name in @('cavcode.exe', 'cavs-mesh.exe')) {
     $source = Join-Path $extract $name
     if (-not (Test-Path $source)) { continue }

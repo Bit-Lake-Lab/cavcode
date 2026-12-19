@@ -1,5 +1,6 @@
 // /download: the model catalog, downloads with their progress under the prompt, and the first-run model pick
-// (FORK.md §6). Models are only ever downloaded through the bundled runtime from the CavCode hub.
+// (FORK.md §6). Models are only ever downloaded through the runtime from the model hub. The runtime and its models are
+// shared with CavChat: a download started there shows here, and removing a model removes it there too.
 import { Plugin } from "@opencode/plugin/tui"
 import { For, Show } from "solid-js"
 import { MeshClient } from "../mesh/client"
@@ -8,7 +9,9 @@ import { Settings } from "../settings"
 import {
   downloading,
   downloads,
+  follow,
   installed,
+  onDownloadElsewhere,
   percent,
   refreshInstalled,
   refreshSettings,
@@ -78,8 +81,8 @@ async function showCatalog(context: Plugin.Context) {
       : downloading(entry.id)
         ? "downloading"
         : fits.has(entry.id)
-          ? entry.recommended
-            ? `recommended for ${entry.recommended} computers`
+          ? MeshClient.tier(entry)
+            ? `recommended for ${MeshClient.tier(entry)} computers`
             : ""
           : `needs ${entry.min_ram_gb} GB of memory (this computer has ${Math.round(ram)} GB)`
     return {
@@ -118,7 +121,7 @@ async function removeModel(context: Plugin.Context, entry: CatalogModel) {
   context.ui.dialog.clear()
   const sure = await context.ui.dialog.confirm({
     title: `Remove ${entry.name ?? entry.id}?`,
-    message: `This frees ${MeshClient.formatBytes(entry.size_bytes) || "its space"}. You can download it again later.`,
+    message: MeshClient.removalMessage(entry),
     label: { confirm: "Remove" },
   })
   if (!sure) return
@@ -191,6 +194,14 @@ function NoModel(props: { context: Plugin.Context }) {
 export default Plugin.define({
   id: "cavcode.models",
   setup(context) {
+    follow()
+    onDownloadElsewhere((name, error) =>
+      context.ui.toast.show(
+        error
+          ? { variant: "error", title: `${name} was not downloaded`, message: error }
+          : { variant: "success", message: `${name} is ready` },
+      ),
+    )
     context.ui.slot({
       append: "home.footer.status",
       render: () => (
