@@ -205,8 +205,8 @@ at most one a second per channel, with the path the host writes on.
 
 | `t`              | Direction     | Fields                                    | Host behaviour                                                                                                       |
 | ---------------- | ------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `path.hello`     | client → host | `paths` (`["lan"]`, `iroh` ignored today) | Answered with `path.offer` on the path the host writes on.                                                           |
-| `path.offer`     | host → client | `offer`, `secret`, `expires_in`, `lan`    | `lan` lists up to 8 `{host, port}` (private IPv4, `100.64/10`, ULA; the default-route interface first).              |
+| `path.hello`     | client → host | `paths` (`["lan"]`, `iroh` ignored today) | Always answered at once with `path.offer` (an offer or a refusal), on the path the host writes on.                   |
+| `path.offer`     | host → client | `offer`, `secret`, `expires_in`, `lan`    | `lan`: up to 8 `{host, port}`, IP addresses only (3.6.1).                                                            |
 | `path.offer`     | host → client | `refused`                                 | `disabled` (direct off), `unavailable` (no `lan` asked, no address, no port, or the relay is gone), `busy` (4 open). |
 | `path.switch`    | both          | `path` (`relay`, `lan`), `conn?`          | The sender's last message on its current path in that direction (3.6.2).                                             |
 | `path.lost`      | both          | `conn`, `reason`                          | Always on the relay, read at once, never held for ordering (3.6.3).                                                  |
@@ -221,6 +221,11 @@ at most one a second per channel, with the path the host writes on.
   (dual stack), and stops it when no offer is open and no handshake is
   running, so each offer carries the current port. Established connections
   outlive the listener.
+- `lan` lists the host's addresses on interfaces with an IPv4 private,
+  `100.64/10` or `169.254/16` address, or an IPv6 ULA, never host names, at
+  most 8: the default-route interface first, link-local last. Loopback (and
+  `10.0.2.2` for the Android emulator) only through the testing overrides
+  below.
 - An offer is single use and expires 60 s after it is sent; a channel has at
   most 4 open. The first connection that proves it wins; any other
   connection with the same offer is closed.
@@ -243,8 +248,14 @@ at most one a second per channel, with the path the host writes on.
   that the connection is dropped as lost).
 - When the client writes `path.switch {path:"relay"}` on the connection (a
   planned move back), the host follows: it writes its own switch to the relay
-  on the connection and closes it once neither direction uses it. Turning
-  direct connections off on the computer does the same from the host's side.
+  on the connection and, having switched second, closes it. Turning direct
+  connections off on the computer starts the same from the host's side; a
+  client that has not switched back within 10 s has lost the connection
+  (3.6.3, reason `timeout`).
+- A `path.switch` naming a `conn` the host does not have is answered on the
+  relay with `path.lost {conn, reason:"not connected"}`, and both sides go
+  back to the relay as after a loss. A switch naming a connection the host
+  already reported lost is not answered again.
 
 #### 3.6.3 Loss
 
@@ -257,7 +268,9 @@ at most one a second per channel, with the path the host writes on.
   an `end` message and the fragment buffer is cleared; requests in flight
   still get their `res`. The client re-subscribes and resyncs (section 8).
 - A `path.lost` from the client moves the host back to the relay the same
-  way, without answering with its own.
+  way, without answering with its own. Either side acts on `path.lost` as soon
+  as it arrives on the relay, even while it reads the direct connection: it
+  is outside the switch order.
 
 #### 3.6.4 Relay drop and resume
 
@@ -268,18 +281,21 @@ at most one a second per channel, with the path the host writes on.
 - A relay `close` of a channel always ends its session and connection: a
   client whose own relay socket failed cannot resume and gets
   `path.resumed {ok:false}`.
-- The client resumes by opening a new channel and sending `path.resume
-{offer, proof}` as its first message (`proof` per DIRECT.md §3.8, over the
-  new channel id). The host checks the proof in constant time against the
-  detached session that holds a connection from that offer and the same
-  device id; on success it sends `path.resumed {ok:true}` on the new channel
-  and both directions stay on the connection, with streams and requests
-  intact (no resync needed). Otherwise `{ok:false}` and the new channel is an
-  ordinary one.
+- The client resumes by opening a new channel and sending `path.resume` with
+  `offer` and `proof` as its first message (`proof` per DIRECT.md §3.8, over
+  the new channel id). The host answers at once: it checks the proof in
+  constant time against the detached session that holds a connection from
+  that offer and the same device id; on success it sends
+  `path.resumed {ok:true}` on the new channel and both directions stay on the
+  connection, with streams and requests intact (no resync needed). Otherwise
+  `{ok:false}` and the new channel is an ordinary one.
 
-**Testing overrides (host).** `CAVCODE_DIRECT_ADDRESSES` (comma-separated
-hosts) replaces the addresses in offers, `CAVCODE_DIRECT_PORT` fixes the
-listener port; `cavcode/script/dev-remote-host.ts` uses both.
+**Testing overrides (host).** `CAVCODE_DIRECT_ADDRESSES` (comma-separated IP
+addresses in the ranges above or loopback, such as `127.0.0.1` or the Android
+emulator's `10.0.2.2`; host names are dropped) replaces the addresses in
+offers, and `CAVCODE_DIRECT_PORT` fixes the listener port.
+`cavcode/script/dev-remote-host.ts` sets both from `--advertise` and
+`--direct-port`.
 
 ---
 
