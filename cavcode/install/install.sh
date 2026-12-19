@@ -108,10 +108,8 @@ tar -xzf "$tmp/$file" -C "$tmp/extract"
 [ -f "$tmp/extract/cavcode" ] || fail "The archive does not contain cavcode"
 
 mkdir -p "$install_dir"
-# The runtime may be serving a model; stop it so its binary can be replaced.
-if [ -x "$install_dir/cavcode" ]; then
-  pkill -f "$install_dir/cavs-mesh" >/dev/null 2>&1 || true
-fi
+# A running model runtime is left alone (CavChat may be using it): the rename below keeps its file, and it stops by
+# itself once idle; the next request after that starts the new one.
 for binary in cavcode cavs-mesh; do
   [ -f "$tmp/extract/$binary" ] || continue
   chmod 755 "$tmp/extract/$binary"

@@ -1,5 +1,7 @@
-// Finds the running model runtime or starts it. One runtime per user serves every CavCode process; it stops by itself
-// after 15 minutes without requests, and the next request starts it again.
+// Finds the running model runtime or starts it. One runtime per user and computer serves every CavCode process and the
+// CavChat app alike (cavchat-cloud docs/MODELS.md §1, §3): it owns the shared model folder, stops by itself after 15
+// minutes without requests or open streams, and the next request starts it again. Both apps start it with the same
+// flags, so whichever starts it, it is the same server.
 import { spawn } from "child_process"
 import { randomBytes } from "crypto"
 import fs from "fs"
@@ -7,9 +9,17 @@ import path from "path"
 import { Paths } from "../paths"
 import { readJson } from "../util/json-file"
 import { MeshConfig } from "./config"
-import { type Endpoint, MeshError } from "./types"
+import { type Endpoint, MeshError, type Status } from "./types"
 
 const env = (name: string) => process.env[name]?.trim() || undefined
+
+/** Knobs the tests change. */
+export const Tuning = {
+  /** The API level of the runtime CavCode starts: the pinned one's (the tests set their fake's). */
+  api: MeshConfig.api,
+  /** How long CavCode keeps using an older runtime that was busy before it checks again whether it can replace it. */
+  upgradeRetryMs: 30_000,
+}
 
 export function binary() {
   const configured = env("CAVCODE_MESH_BIN")
@@ -32,10 +42,27 @@ export async function healthy(endpoint: Endpoint, timeout = 2_000) {
   }
 }
 
-function readState(): Endpoint | undefined {
-  const state = readJson<{ pid?: number; url?: string; token?: string; version?: string }>(Paths.meshState)
+function readStateFile(file: string): Endpoint | undefined {
+  const state = readJson<{ pid?: number; url?: string; token?: string; version?: string; api?: number }>(file)
   if (!state?.url || typeof state.token !== "string") return undefined
-  return { url: state.url.replace(/\/+$/, ""), token: state.token, version: state.version, pid: state.pid }
+  return {
+    url: state.url.replace(/\/+$/, ""),
+    token: state.token,
+    version: state.version,
+    pid: state.pid,
+    api: typeof state.api === "number" ? state.api : 0,
+  }
+}
+
+const readState = () => readStateFile(Paths.runtimeState)
+
+/** The model hub the runtime starts with: `CAVCODE_HUB_URL`, else the runtime folder's config.json, else ours. */
+export function source() {
+  const fixed = env("CAVCODE_HUB_URL")
+  if (fixed) return fixed
+  const config = readJson<{ source?: unknown }>(Paths.runtimeConfig)
+  if (typeof config?.source === "string" && config.source.trim()) return config.source.trim()
+  return MeshConfig.hub
 }
 
 /** The runtime if it is running now; never starts it. */
@@ -59,10 +86,31 @@ export function ensure(): Promise<Endpoint> {
   return starting
 }
 
+/**
+ * CavCode 0.1.0 kept its models in its own folder. On the first run with no shared folder yet, that folder becomes the
+ * shared one with one rename (MODELS.md §5). Nothing is deleted: when the rename fails (another volume, permissions)
+ * CavCode starts with an empty shared folder and the old one stays where it is. Only for the default location: a
+ * folder chosen with a variable is used as it is.
+ */
+export async function migrate() {
+  if (!Paths.runtimeIsDefault) return
+  const target = Paths.runtime
+  const legacy = Paths.legacyMesh
+  if (fs.existsSync(target) || !fs.existsSync(legacy)) return
+  // CavCode 0.1.0's runtime may still run on the old folder; only CavCode used it. Stop it so no file moves under it.
+  const old = readStateFile(path.join(legacy, "serve.json"))
+  if (old && (await healthy(old))) await stop(old)
+  try {
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.renameSync(legacy, target)
+  } catch {}
+}
+
 async function start(): Promise<Endpoint> {
+  await migrate()
   const live = readState()
   if (live && (await healthy(live))) {
-    if (!outdated(live) || !(await idle(live))) return live
+    if (!(await replaceable(live))) return live
     await stop(live)
   }
   const bin = binary()
@@ -71,26 +119,28 @@ async function start(): Promise<Endpoint> {
       "runtime_missing",
       `The model runtime is missing (${bin}). Reinstall CavCode: ${process.platform === "win32" ? "irm https://cavchat.bitlakelab.com/code/install.ps1 | iex" : "curl -fsSL https://cavchat.bitlakelab.com/code/install | bash"}`,
     )
-  fs.mkdirSync(Paths.mesh, { recursive: true })
-  fs.mkdirSync(path.dirname(Paths.meshLog), { recursive: true })
-  const log = fs.openSync(Paths.meshLog, "a")
-  const before = fs.existsSync(Paths.meshState) ? fs.statSync(Paths.meshState).mtimeMs : 0
+  fs.mkdirSync(Paths.runtime, { recursive: true })
+  const log = fs.openSync(Paths.runtimeLog, "a")
+  const before = fs.existsSync(Paths.runtimeState) ? fs.statSync(Paths.runtimeState).mtimeMs : 0
+  // The flags of MODELS.md §3, the same CavChat passes.
   const child = spawn(
     bin,
     [
       "serve",
       "--source",
-      env("CAVCODE_HUB_URL") ?? MeshConfig.hub,
+      source(),
       "--data-dir",
-      Paths.mesh,
+      Paths.runtime,
+      "--state-file",
+      Paths.runtimeState,
       "--listen",
       "127.0.0.1:0",
       "--api-token",
       randomBytes(32).toString("base64url"),
       "--require",
       `signed-by ${MeshConfig.signingKey}`,
-      "--state-file",
-      Paths.meshState,
+      "--catalog-key",
+      MeshConfig.catalogKey,
       "--idle-exit",
       env("CAVCODE_MESH_IDLE_EXIT") ?? "900",
     ],
@@ -109,33 +159,59 @@ async function start(): Promise<Endpoint> {
   while (Date.now() < deadline) {
     await Bun.sleep(100)
     const state = readState()
-    const fresh = fs.existsSync(Paths.meshState) && fs.statSync(Paths.meshState).mtimeMs !== before
-    if (state && (fresh || exited === 0) && (await healthy(state))) return state
+    const fresh = fs.existsSync(Paths.runtimeState) && fs.statSync(Paths.runtimeState).mtimeMs !== before
+    if (state && (fresh || exited === 0) && (await healthy(state))) {
+      // The pinned runtime serves less than mesh.json says: replacing older runtimes would only restart them.
+      if (state.pid === child.pid && (state.api ?? 0) < Tuning.api) belowPinned = true
+      return state
+    }
     // A second runtime finds the live one, prints its address and exits 0; anything else is a failure.
     if (exited !== undefined && exited !== 0)
-      throw new MeshError("runtime_failed", `The model runtime did not start. See ${Paths.meshLog}`)
+      throw new MeshError("runtime_failed", `The model runtime did not start. See ${Paths.runtimeLog}`)
   }
-  throw new MeshError("runtime_timeout", `The model runtime did not start within a minute. See ${Paths.meshLog}`)
+  throw new MeshError("runtime_timeout", `The model runtime did not start within a minute. See ${Paths.runtimeLog}`)
 }
 
-function outdated(endpoint: Endpoint) {
-  return MeshConfig.version !== "0.0.0" && endpoint.version !== undefined && endpoint.version !== MeshConfig.version
+let retryUpgradeAt = 0
+let belowPinned = false
+
+/**
+ * The API rule of MODELS.md §3; only the API level decides, never the version. A runtime with the level of the pinned
+ * one, or a higher level, is used whatever its version: never downgrade. An older one is replaced by the pinned one
+ * only when it is idle; a busy one is used for what it supports and checked again later.
+ */
+async function replaceable(live: Endpoint) {
+  if ((live.api ?? 0) >= Tuning.api || belowPinned) return false
+  if (Date.now() < retryUpgradeAt) return false
+  if (await idle(live)) return true
+  retryUpgradeAt = Date.now() + Tuning.upgradeRetryMs
+  return false
 }
 
-async function idle(endpoint: Endpoint) {
+/** Idle: no download, no model loading and no work request in progress (event streams do not count). */
+export function isIdle(status: Status) {
+  const loading = status.loading
+  return (
+    !status.pulls?.length &&
+    (loading === null || loading === undefined || loading === false || loading === "") &&
+    !(typeof status.streams === "number" && status.streams > 0)
+  )
+}
+
+export async function idle(endpoint: Endpoint) {
   try {
     const response = await fetch(`${endpoint.url}/v1/status`, {
       headers: { authorization: `Bearer ${endpoint.token}` },
       signal: AbortSignal.timeout(2_000),
     })
-    const status = (await response.json()) as { pulls?: unknown[] }
-    return !status.pulls?.length
+    if (!response.ok) return false
+    return isIdle((await response.json()) as Status)
   } catch {
     return false
   }
 }
 
-/** Stops the runtime, for an upgrade that replaces its binary. */
+/** Stops the runtime. Only for a runtime that is idle or that only CavCode used: CavChat may be using it. */
 export async function stop(endpoint = readState()) {
   if (!endpoint?.pid) return
   try {
@@ -145,6 +221,17 @@ export async function stop(endpoint = readState()) {
   }
   const deadline = Date.now() + 10_000
   while (Date.now() < deadline && (await healthy(endpoint, 500))) await Bun.sleep(100)
+}
+
+/**
+ * Stops the runtime when nothing uses it, for an upgrade or an uninstall. A busy one (CavChat may be answering on it)
+ * keeps running and stops by itself once idle. True when no runtime runs any more.
+ */
+export async function stopIfIdle(endpoint = readState()) {
+  if (!endpoint || !(await healthy(endpoint))) return true
+  if (!(await idle(endpoint))) return false
+  await stop(endpoint)
+  return true
 }
 
 export * as Mesh from "./ensure"

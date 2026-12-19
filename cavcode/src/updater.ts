@@ -51,9 +51,13 @@ export async function latest(signal?: AbortSignal): Promise<Release> {
   return release
 }
 
-/** Runs the install script for `version` without touching PATH. The Mesh stops first so its binary can be replaced. */
+/**
+ * Runs the install script for `version` without touching PATH. The installers swap the binaries by rename, so a running
+ * runtime keeps its file. It is stopped first only when idle: CavChat may be using it, and a busy one stops by itself
+ * once idle, after which the next request starts the new binary.
+ */
 export async function install(version: string) {
-  await Mesh.stop().catch(() => undefined)
+  await Mesh.stopIfIdle().catch(() => undefined)
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "cavcode-upgrade-"))
   try {
     const name = windows ? "install.ps1" : "install.sh"

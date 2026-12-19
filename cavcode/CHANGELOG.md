@@ -1,5 +1,31 @@
 # CavCode releases
 
+## 0.2.0
+
+CavCode now shares its models with the CavChat desktop app on the same
+computer.
+
+- A model downloaded in CavCode or in CavChat is installed for both, and a
+  model removed in either is gone from both. Each app sees the change while it
+  is open: a download started in CavChat shows its progress in CavCode's
+  footer and in `cavcode models`.
+- CavCode lists the models made for coding (those that can call tools). The
+  others, such as CavChat's voice models, are kept for CavChat and not shown.
+- Removing a model asks first and says that CavChat uses it too.
+  `cavcode models rm` takes `--force` (`-f`) to skip the question; without a
+  terminal it is required.
+- The models now live in a folder both apps use:
+  `~/.local/share/cavchat/runtime` (`%USERPROFILE%\.local\share\cavchat\runtime`
+  on Windows). The first run moves the models of 0.1.0 there, deleting
+  nothing. `CAVCHAT_RUNTIME_DIR` moves the folder; `CAVCODE_MODELS_DIR` is
+  still read.
+- `cavcode upgrade`, `cavcode uninstall` and the install scripts no longer stop
+  the model runtime while CavChat is using it.
+- `cavcode uninstall --purge` keeps the models, since CavChat shares them.
+  Remove them first with `cavcode models rm` if you want them gone.
+
+Built on [opencode](https://opencode.ai) 2.6.4, as 0.1.0.
+
 ## 0.1.0
 
 The first release of CavCode, the coding agent of the CavChat ecosystem, built

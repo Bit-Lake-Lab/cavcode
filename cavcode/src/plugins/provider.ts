@@ -5,6 +5,7 @@ import { Model } from "@opencode/core/model"
 import type { PluginInternal } from "@opencode/core/plugin/internal"
 import { Mesh } from "../mesh/ensure"
 import { MeshClient } from "../mesh/client"
+import { MeshEvents } from "../mesh/events"
 import { Paths } from "../paths"
 import { mtime } from "../util/json-file"
 import { providerID } from "../lock/policy"
@@ -46,6 +47,33 @@ export async function withSampling(request: Request, model: Pick<MeshClient.Cach
   return changed ? JSON.stringify(body) : undefined
 }
 
+/** How long after the last model request this server keeps following the runtime's events. */
+const followFor = 10 * 60_000
+
+/**
+ * While CavCode is in use (a model request in the last ten minutes), the server follows the runtime's events, so the
+ * models a remote device sees stay in step with what CavChat installs or removes. Then it lets go: an open events stream
+ * keeps the runtime from stopping by itself.
+ */
+function eventsWhileInUse() {
+  let lastUse = 0
+  let active: AbortController | undefined
+  return () => {
+    lastUse = Date.now()
+    if (active) return
+    const controller = new AbortController()
+    active = controller
+    void MeshEvents.follow({}, controller.signal)
+    const timer = setInterval(() => {
+      if (Date.now() - lastUse < followFor) return
+      clearInterval(timer)
+      controller.abort()
+      active = undefined
+    }, 30_000)
+    timer.unref?.()
+  }
+}
+
 function requestInit(request: Request): RequestInit {
   const headers = new Headers(request.headers)
   headers.delete("content-length")
@@ -55,7 +83,12 @@ function requestInit(request: Request): RequestInit {
 export const ProviderPlugin = define({
   id: "cavcode.provider.cavs",
   effect: Effect.fn(function* (ctx) {
-    const loaded = { models: MeshClient.cached().models, stamp: mtime(Paths.models) }
+    const loaded = {
+      models: MeshClient.cached().models,
+      stamp: mtime(Paths.models),
+      runtime: mtime(Paths.runtimeState),
+    }
+    const inUse = eventsWhileInUse()
 
     yield* ctx.provider.transform((providers) => {
       providers.update(providerID, (provider) => {
@@ -95,8 +128,17 @@ export const ProviderPlugin = define({
       }
     })
 
-    // The CLI, the TUI and this plugin rewrite the cache file whenever they see the runtime's model list change.
+    // The CLI, the TUI and this plugin rewrite the cache file whenever they see the runtime's model list change. When a
+    // runtime starts (CavCode's or CavChat's), the list is read again from it.
     const watch = Effect.gen(function* () {
+      const runtime = mtime(Paths.runtimeState)
+      if (runtime !== loaded.runtime) {
+        loaded.runtime = runtime
+        yield* Effect.promise(async () => {
+          const endpoint = await Mesh.current()
+          if (endpoint) await MeshClient.sync(endpoint).catch(() => undefined)
+        })
+      }
       const stamp = mtime(Paths.models)
       if (stamp === loaded.stamp) return
       loaded.stamp = stamp
@@ -119,6 +161,7 @@ export const ProviderPlugin = define({
         Effect.promise(async () => {
           try {
             const endpoint = await Mesh.ensure()
+            inUse()
             const url = new URL(event.request.url)
             const target = new URL(endpoint.url)
             url.protocol = target.protocol

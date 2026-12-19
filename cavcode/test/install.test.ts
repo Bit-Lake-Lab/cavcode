@@ -1,5 +1,5 @@
 // The install script and the updater against a fake release server.
-import "./lib/home"
+import { home } from "./lib/home"
 import { afterAll, expect, test } from "bun:test"
 import fs from "fs"
 import path from "path"
@@ -7,14 +7,15 @@ import { startFakeReleases } from "./fake/releases"
 
 const releases = startFakeReleases("0.2.0")
 afterAll(() => releases.stop())
-const home = process.env.HOME!
+// The temporary home of lib/home: the install script writes the binaries and the shell startup file under it.
+if (process.env.HOME !== home) throw new Error(`The test home is not in effect (HOME=${process.env.HOME})`)
 const installDir = path.join(home, ".cavcode", "bin")
 const script = path.resolve(import.meta.dirname, "..", "install", "install.sh")
 
 // Async: the fake release server runs in this process, so a blocking spawn would never get an answer.
 async function install(args: string[] = []) {
   const child = Bun.spawn(["bash", script, ...args], {
-    env: { PATH: process.env.PATH!, HOME: home, SHELL: "/bin/zsh", CAVCODE_API_URL: releases.url },
+    env: { PATH: process.env.PATH!, HOME: home, ZDOTDIR: home, SHELL: "/bin/zsh", CAVCODE_API_URL: releases.url },
     stdout: "pipe",
     stderr: "pipe",
   })

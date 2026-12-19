@@ -32,6 +32,28 @@ test("without a recommended entry that fits, the pick is the smallest entry that
   expect(MeshClient.recommended([entry("huge", 40, ram + 100, "small")])).toBeUndefined()
 })
 
+test("the pick follows the tier the catalog gives CavCode, not CavChat's", () => {
+  const v4 = (id: string, size: number, recommended: CatalogModel["recommended"]): CatalogModel => ({
+    id,
+    size_bytes: size * gb,
+    min_ram_gb: 1,
+    products: ["chat", "code"],
+    recommended,
+  })
+  expect(MeshClient.tier(v4("a", 1, { chat: "small", code: "medium" }))).toBe("medium")
+  expect(MeshClient.tier(v4("b", 1, { chat: "large" }))).toBeUndefined()
+  expect(MeshClient.tier(v4("c", 1, "small"))).toBe("small")
+  expect(
+    MeshClient.recommended([v4("chat-pick", 9, { chat: "large" }), v4("code-pick", 5, { code: "small" })])?.id,
+  ).toBe("code-pick")
+})
+
+test("CavCode lists the models the catalog gives it; older catalogs without products are all CavCode's", () => {
+  expect(MeshClient.forCode({ products: ["chat", "code"] })).toBe(true)
+  expect(MeshClient.forCode({ products: ["chat"] })).toBe(false)
+  expect(MeshClient.forCode({})).toBe(true)
+})
+
 const sampling = { temperature: 0.6, top_p: 0.95, top_k: 20, min_p: 0 }
 const chat = (body: Record<string, unknown>) =>
   new Request("http://127.0.0.1:9/v1/chat/completions", {
