@@ -1,0 +1,151 @@
+// Which peers may reach the LAN listener (DIRECT.md §1 rule 5) and which of this computer's addresses an offer lists
+// (§3.2). Pure functions over parsed addresses, plus the default-route probe, injected in tests.
+import dgram from "dgram"
+import net from "net"
+import os from "os"
+import { type LanCandidate, limits } from "./protocol"
+
+const bare = (address: string) => address.replace(/%.*$/, "").replace(/^\[|\]$/g, "")
+
+/** An address as 4 or 16 bytes, IPv4-mapped IPv6 unwrapped to IPv4; undefined when it is not an IP address. */
+export function parseAddress(input: string): Uint8Array | undefined {
+  const address = bare(input)
+  const family = net.isIP(address)
+  if (family === 4) return new Uint8Array(address.split(".").map(Number))
+  if (family !== 6) return undefined
+  const bytes = parseIPv6(address)
+  const mapped = bytes.slice(0, 10).every((byte) => byte === 0) && bytes[10] === 0xff && bytes[11] === 0xff
+  return mapped ? bytes.slice(12) : bytes
+}
+
+/** Expands a valid IPv6 address (net.isIP already said so), embedded IPv4 included. */
+function parseIPv6(address: string): Uint8Array {
+  let text = address
+  let tail: number[] = []
+  const dotted = /(\d+\.\d+\.\d+\.\d+)$/.exec(text)
+  if (dotted) {
+    tail = dotted[1]!.split(".").map(Number)
+    text = text.slice(0, -dotted[1]!.length) + "0:0"
+  }
+  const [head, rest] = text.split("::") as [string, string | undefined]
+  const left = head ? head.split(":") : []
+  const right = rest ? rest.split(":") : []
+  const groups = [...left, ...Array(8 - left.length - right.length).fill("0"), ...right]
+  const bytes = new Uint8Array(16)
+  groups.forEach((group, index) => {
+    const value = parseInt(group, 16)
+    bytes[index * 2] = value >> 8
+    bytes[index * 2 + 1] = value & 0xff
+  })
+  if (tail.length) bytes.set(tail, 12)
+  return bytes
+}
+
+/** Whether the first `bits` bits of `bytes` equal those of `prefix`. */
+function within(bytes: Uint8Array, prefix: readonly number[], bits: number) {
+  for (let bit = 0; bit < bits; bit++) {
+    const mask = 0x80 >> (bit & 7)
+    if ((bytes[bit >> 3]! & mask) !== ((prefix[bit >> 3] ?? 0) & mask)) return false
+  }
+  return true
+}
+
+const ranges = {
+  /** RFC 1918. */
+  private: (b: Uint8Array) => within(b, [10], 8) || within(b, [172, 16], 12) || within(b, [192, 168], 16),
+  /** 100.64.0.0/10: carrier-grade NAT, and the range Tailscale hands out. */
+  shared: (b: Uint8Array) => within(b, [100, 64], 10),
+  loopback4: (b: Uint8Array) => within(b, [127], 8),
+  linkLocal4: (b: Uint8Array) => within(b, [169, 254], 16),
+  loopback6: (b: Uint8Array) => within(b, [], 127) && b[15] === 1,
+  /** fc00::/7. */
+  uniqueLocal: (b: Uint8Array) => within(b, [0xfc], 7),
+  /** fe80::/10. */
+  linkLocal6: (b: Uint8Array) => within(b, [0xfe, 0x80], 10),
+}
+
+/** May a TCP connection from this address reach the listener? Loopback, private, link-local, CGNAT and ULA only. */
+export function isAllowedSource(address: string | undefined) {
+  const bytes = address ? parseAddress(address) : undefined
+  if (!bytes) return false
+  if (bytes.length === 4)
+    return ranges.loopback4(bytes) || ranges.private(bytes) || ranges.linkLocal4(bytes) || ranges.shared(bytes)
+  return ranges.loopback6(bytes) || ranges.uniqueLocal(bytes) || ranges.linkLocal6(bytes)
+}
+
+/** May an offer list this address of ours? IPv4 private or 100.64/10, or IPv6 ULA (§3.2). */
+export function isCandidateAddress(address: string) {
+  const bytes = parseAddress(address)
+  if (!bytes) return false
+  return bytes.length === 4 ? ranges.private(bytes) || ranges.shared(bytes) : ranges.uniqueLocal(bytes)
+}
+
+/** The textual form an address takes in an offer and in the throttle: IPv6 without brackets or zone, mapped as IPv4. */
+export function canonicalAddress(address: string) {
+  const bytes = parseAddress(address)
+  if (!bytes) return address
+  return bytes.length === 4 ? bytes.join(".") : bare(address).toLowerCase()
+}
+
+export interface AddressSources {
+  readonly interfaces: () => NodeJS.Dict<os.NetworkInterfaceInfo[]>
+  /** The local IPv4 address of the default route, when there is one. */
+  readonly defaultRoute: () => Promise<string | undefined>
+}
+
+/** Asks the kernel which local address it would use towards the internet; connecting a UDP socket sends nothing. */
+export function defaultRouteAddress(): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    let socket: dgram.Socket | undefined
+    const done = (value: string | undefined) => {
+      try {
+        socket?.close()
+      } catch {}
+      resolve(value)
+    }
+    try {
+      socket = dgram.createSocket("udp4")
+      socket.on("error", () => done(undefined))
+      // TEST-NET-1 (RFC 5737): only the routing table is consulted.
+      socket.connect(9, "192.0.2.1", () => {
+        try {
+          done(socket!.address().address)
+        } catch {
+          done(undefined)
+        }
+      })
+    } catch {
+      done(undefined)
+    }
+  })
+}
+
+export const systemAddresses: AddressSources = {
+  interfaces: () => os.networkInterfaces(),
+  defaultRoute: defaultRouteAddress,
+}
+
+/**
+ * The LAN candidates of an offer: this computer's private addresses with the listener's port, the interface of the
+ * default route first, at most 8.
+ */
+export async function lanCandidates(port: number, sources: AddressSources = systemAddresses): Promise<LanCandidate[]> {
+  const route = await sources.defaultRoute().catch(() => undefined)
+  const entries = Object.values(sources.interfaces()).map((list) =>
+    (list ?? []).filter((info) => !info.internal && isCandidateAddress(info.address)),
+  )
+  const first = entries.findIndex((addresses) => addresses.some((info) => info.address === route))
+  if (first > 0) entries.unshift(...entries.splice(first, 1))
+  const hosts = new Set(entries.flat().map((info) => canonicalAddress(info.address)))
+  return [...hosts].slice(0, limits.candidates).map((host) => ({ host, port }))
+}
+
+/** Candidates from a fixed list of hosts (`CAVCODE_DIRECT_ADDRESSES`, for tests across devices). */
+export function fixedCandidates(hosts: string, port: number): LanCandidate[] {
+  return hosts
+    .split(",")
+    .map((host) => host.trim())
+    .filter((host) => parseAddress(host))
+    .slice(0, limits.candidates)
+    .map((host) => ({ host: canonicalAddress(host), port }))
+}
