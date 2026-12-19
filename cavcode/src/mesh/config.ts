@@ -1,5 +1,5 @@
-// The pinned model runtime (cavcode/mesh.json): its version, the API level CavCode needs from a running one, the hub,
-// the catalog file and the key every model must be signed by (cavchat-cloud docs/MODELS.md §2, §3).
+// The pinned model runtime (cavcode/mesh.json): its version and API level, the hub, the catalog file and the key every
+// model must be signed by (cavchat-cloud docs/MODELS.md §2, §3).
 import mesh from "../../mesh.json"
 
 export interface MeshTarget {
@@ -10,7 +10,10 @@ export interface MeshTarget {
 export const MeshConfig = {
   version: mesh.version,
   commit: mesh.commit,
-  /** The lowest runtime API level CavCode uses; an older runtime is replaced when it is idle. */
+  /**
+   * The API level the pinned runtime serves (cavcode/script/bump-mesh.ts reads it from the binary). It is the lowest
+   * level CavCode uses: a running runtime below it is replaced by the pinned one when idle.
+   */
   api: mesh.api,
   hub: mesh.hub,
   catalogKey: mesh.catalog_key,

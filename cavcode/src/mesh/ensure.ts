@@ -13,8 +13,10 @@ import { type Endpoint, MeshError, type Status } from "./types"
 
 const env = (name: string) => process.env[name]?.trim() || undefined
 
-/** Knobs the tests turn down. */
+/** Knobs the tests change. */
 export const Tuning = {
+  /** The API level of the runtime CavCode starts: the pinned one's (the tests set their fake's). */
+  api: MeshConfig.api,
   /** How long CavCode keeps using an older runtime that was busy before it checks again whether it can replace it. */
   upgradeRetryMs: 30_000,
 }
@@ -28,7 +30,7 @@ export function binary() {
 function override(): Endpoint | undefined {
   const url = env("CAVCODE_MESH_URL")
   if (!url) return undefined
-  return { url: url.replace(/\/+$/, ""), token: env("CAVCODE_MESH_TOKEN") ?? "", api: MeshConfig.api }
+  return { url: url.replace(/\/+$/, ""), token: env("CAVCODE_MESH_TOKEN") ?? "" }
 }
 
 export async function healthy(endpoint: Endpoint, timeout = 2_000) {
@@ -158,7 +160,11 @@ async function start(): Promise<Endpoint> {
     await Bun.sleep(100)
     const state = readState()
     const fresh = fs.existsSync(Paths.runtimeState) && fs.statSync(Paths.runtimeState).mtimeMs !== before
-    if (state && (fresh || exited === 0) && (await healthy(state))) return state
+    if (state && (fresh || exited === 0) && (await healthy(state))) {
+      // The pinned runtime serves less than mesh.json says: replacing older runtimes would only restart them.
+      if (state.pid === child.pid && (state.api ?? 0) < Tuning.api) belowPinned = true
+      return state
+    }
     // A second runtime finds the live one, prints its address and exits 0; anything else is a failure.
     if (exited !== undefined && exited !== 0)
       throw new MeshError("runtime_failed", `The model runtime did not start. See ${Paths.runtimeLog}`)
@@ -167,15 +173,15 @@ async function start(): Promise<Endpoint> {
 }
 
 let retryUpgradeAt = 0
+let belowPinned = false
 
 /**
- * The API rule of MODELS.md §3. A runtime with the API level CavCode needs, or a higher one, is used whatever its
- * version: never downgrade. An older one is replaced only when it is idle; a busy one is used for what it supports and
- * checked again later. A runtime of the very version CavCode ships is never replaced: there is nothing newer to start.
+ * The API rule of MODELS.md §3; only the API level decides, never the version. A runtime with the level of the pinned
+ * one, or a higher level, is used whatever its version: never downgrade. An older one is replaced by the pinned one
+ * only when it is idle; a busy one is used for what it supports and checked again later.
  */
 async function replaceable(live: Endpoint) {
-  if ((live.api ?? 0) >= MeshConfig.api) return false
-  if (live.version !== undefined && live.version === MeshConfig.version) return false
+  if ((live.api ?? 0) >= Tuning.api || belowPinned) return false
   if (Date.now() < retryUpgradeAt) return false
   if (await idle(live)) return true
   retryUpgradeAt = Date.now() + Tuning.upgradeRetryMs

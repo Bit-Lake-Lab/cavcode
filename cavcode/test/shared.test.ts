@@ -16,8 +16,9 @@ process.env.FAKE_MESH_PULL_STEP_MS = "150"
 const { Mesh, Tuning } = await import("../src/mesh/ensure")
 const { MeshClient } = await import("../src/mesh/client")
 const { MeshEvents, Tuning: EventTuning } = await import("../src/mesh/events")
-const { MeshConfig } = await import("../src/mesh/config")
 const { Paths } = await import("../src/paths")
+// The fake runtime CavCode starts here serves API level 1, the level the shared store needs.
+Tuning.api = 1
 Tuning.upgradeRetryMs = 1_500
 EventTuning.stateCheckMs = 100
 
@@ -43,7 +44,7 @@ async function other(env: Record<string, string>) {
   const { value } = await reader.read()
   reader.releaseLock()
   const ready = JSON.parse(new TextDecoder().decode(value).split("\n")[0]!)
-  return { pid: child.pid, url: ready.url as string, kill: () => child.kill() }
+  return { pid: child.pid, url: ready.url as string, version: ready.version as string, kill: () => child.kill() }
 }
 
 const raw = async (method: string, route: string, body?: unknown) => {
@@ -82,16 +83,16 @@ test("idle means no download, no model loading and no work in progress", () => {
 })
 
 test("a runtime with the API level CavCode needs is used whatever its version", async () => {
-  const runtime = await other({ FAKE_MESH_API: String(MeshConfig.api), FAKE_MESH_VERSION: "0.0.1" })
+  const runtime = await other({ FAKE_MESH_API: "1", FAKE_MESH_VERSION: "0.0.1" })
   expect((await Mesh.ensure()).pid).toBe(runtime.pid)
   runtime.kill()
 })
 
 test("a newer runtime is never downgraded", async () => {
-  const runtime = await other({ FAKE_MESH_API: String(MeshConfig.api + 1), FAKE_MESH_VERSION: "9.9.9" })
+  const runtime = await other({ FAKE_MESH_API: "2", FAKE_MESH_VERSION: "9.9.9" })
   const endpoint = await Mesh.ensure()
   expect(endpoint.pid).toBe(runtime.pid)
-  expect(endpoint.api).toBe(MeshConfig.api + 1)
+  expect(endpoint.api).toBe(2)
   runtime.kill()
 })
 
@@ -100,7 +101,6 @@ test("an older idle runtime is replaced by CavCode's own", async () => {
   const endpoint = await Mesh.ensure()
   expect(endpoint.pid).not.toBe(runtime.pid)
   expect(endpoint.api).toBe(1)
-  expect(endpoint.version).toBe(MeshConfig.version)
   await until(async () => !(await fetch(`${runtime.url}/health`).catch(() => undefined))?.ok, "the old runtime to stop")
 })
 
@@ -132,10 +132,12 @@ test("an api 1 runtime with work in progress is not idle", async () => {
   expect(await Mesh.current()).toBeUndefined()
 })
 
-test("an older runtime of the version CavCode ships is used: there is nothing newer to start", async () => {
-  const runtime = await other({ FAKE_MESH_API: "0", FAKE_MESH_VERSION: MeshConfig.version })
-  expect((await Mesh.ensure()).pid).toBe(runtime.pid)
-  runtime.kill()
+test("the API level decides, not the version: an older level with the same version is replaced when idle", async () => {
+  const runtime = await other({ FAKE_MESH_API: "0" })
+  const endpoint = await Mesh.ensure()
+  expect(endpoint.pid).not.toBe(runtime.pid)
+  expect(endpoint.api).toBe(1)
+  expect(endpoint.version).toBe(runtime.version)
 })
 
 test("downloads and removals made by another client reach CavCode's list through the events", async () => {
@@ -186,7 +188,8 @@ test("downloads and removals made by another client reach CavCode's list through
 
 test("a runtime without events is read once and followed again when another starts", async () => {
   process.env.FAKE_MESH_INSTALLED = "tiny-test"
-  const runtime = await other({ FAKE_MESH_API: "0", FAKE_MESH_VERSION: MeshConfig.version })
+  // Following never starts or replaces a runtime: it reads the one that runs.
+  const runtime = await other({ FAKE_MESH_API: "0" })
   delete process.env.FAKE_MESH_INSTALLED
   fs.writeFileSync(Paths.models, JSON.stringify({ updated: 0, models: [] }))
   const stop = new AbortController()
@@ -202,4 +205,13 @@ test("removing a model CavChat lists too says so", () => {
   expect(MeshClient.sharedWithChat(shared)).toBe(true)
   expect(MeshClient.removalMessage(shared)).toContain("CavChat uses it too")
   expect(MeshClient.removalMessage({ id: "old", size_bytes: 3_000_000 })).not.toContain("CavChat")
+})
+
+// Last: it leaves this process knowing its pinned runtime is short of the level.
+test("a pinned runtime below the level mesh.json gives is started once, not restarted on every request", async () => {
+  process.env.FAKE_MESH_API = "0"
+  const first = await Mesh.ensure()
+  expect(first.api).toBe(0)
+  expect((await Mesh.ensure()).pid).toBe(first.pid)
+  delete process.env.FAKE_MESH_API
 })

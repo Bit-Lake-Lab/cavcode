@@ -1,7 +1,7 @@
 {
   "version": "0.6.0",
   "commit": "f9136ac",
-  "api": 1,
+  "api": 0,
   "hub": "https://cavchat-models.bitlakelab.com",
   "catalog_key": "cavchat/catalog.json",
   "signing_key": "d95b26a0d020f7c6bd71959bbaa08a28b90fbb3fabb1e9a18c8e1e48e4edb57c",

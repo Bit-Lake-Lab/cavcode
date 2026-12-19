@@ -496,14 +496,15 @@ but with a dynamic endpoint:
      `<source>` is `CAVCODE_HUB_URL` (tests), else `config.json`'s `source`,
      else `mesh.json`'s `hub`. Wait for a fresh healthy state file (60 s): a
      second `serve` may have found a live one and exited 0.
-  3. **API rule** (MODELS.md §3), replacing 0.1.0's version equality. The live
-     runtime has `api` ≥ `mesh.json`'s `api`: use it whatever its version
-     (never downgrade). Lower and idle: stop it and spawn ours. Lower and busy:
-     use it, and check again after 30 s. A runtime whose version is the pinned
-     one is never replaced (nothing newer to start; this only happens while the
-     pinned binary is older than the required level). Idle =
-     `GET /v1/status` has no `pulls`, `loading` is null, and `streams` (api 1)
-     is 0; events subscribers are not counted.
+  3. **API rule** (MODELS.md §3), replacing 0.1.0's version equality; only the
+     API level decides, never the version. The live runtime has `api` ≥
+     `mesh.json`'s `api` (the pinned binary's level): use it whatever its
+     version (never downgrade). Lower and idle: stop it and spawn ours. Lower
+     and busy: use it, and check again after 30 s. Idle = `GET /v1/status` has
+     no `pulls`, `loading` is null, and `streams` (api 1) is 0; events
+     subscribers are not counted. If the runtime CavCode just spawned reports
+     less than `mesh.json` says (a wrong pin), that process stops replacing
+     runtimes, so it never restarts them on every request.
   4. The signing key is **pinned in `mesh.json`** and never read from the
      catalog.
   5. Dev and test overrides: `CAVCODE_MESH_BIN`, `CAVCODE_MESH_URL` +
@@ -830,13 +831,15 @@ commands are dropped and reported):
 - Reads `/Volumes/Data/cavcode-dist/mesh/<commit>/<target>/cavs-mesh[.exe]`.
   That directory does not exist yet; the Mesh agent produces it.
 - Hashes each binary.
-- Runs `cavs-mesh --version` on the host target.
+- Runs `cavs-mesh --version` on the host target, and a short `serve` for its
+  API level.
 - Rewrites `mesh.json`.
 
 The release reads only `mesh.json` and refuses mismatched hashes. `api` is the
-lowest runtime API level CavCode uses (MODELS.md §3); the pinned binary must
-provide at least it. `bump-mesh` keeps `api`, `hub`, `catalog_key` and
-`signing_key` as they are.
+API level the pinned binary serves (MODELS.md §3) and the lowest CavCode uses:
+`bump-mesh` reads it from the ready line of a short `serve` on an empty folder
+(no `api` means 0). It keeps `hub`, `catalog_key` and `signing_key` as they
+are.
 
 ### 9.2 Build (`cavcode/script/release.ts <version>`, from this Mac)
 
