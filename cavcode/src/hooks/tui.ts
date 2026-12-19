@@ -1,8 +1,9 @@
 // TUI plugins added to upstream's built-in list. Hook: packages/tui/src/plugin/builtins.ts.
 import { locked } from "../lock/switch"
-
-const plugins: readonly never[] = []
+import Account from "../tui/account"
+import Models from "../tui/models"
+import Remote from "../tui/remote"
 
 export const CavcodeTui = {
-  plugins: locked ? plugins : [],
+  plugins: locked ? [Account, Models, Remote] : [],
 }
