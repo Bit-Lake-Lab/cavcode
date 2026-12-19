@@ -20,7 +20,7 @@ while [ $# -gt 0 ]; do
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
-port=${SERVE_PORT:-8787}
+port=${SERVE_PORT:-18787}
 mounts=(-v "$account:/account:ro")
 if [ -n "$models" ]; then mkdir -p "$models" && mounts+=(-v "$(cd "$models" && pwd):/models"); fi
 log=$(mktemp -d)

@@ -57,6 +57,13 @@ export const explicit: readonly Explicit[] = [
     why: "the sign-in result page of MCP OAuth shows the CavCode name instead of opencode's wordmark",
   },
   {
+    file: "packages/core/src/session/runner/model.ts",
+    find: "return `No model is available for session ${this.sessionID}`",
+    replace:
+      "return `No model is installed. Download one with /download in CavCode, or: cavcode models pull <id> (list them with: cavcode models)`",
+    why: "with only local models, a missing model means none is downloaded yet",
+  },
+  {
     file: "packages/core/src/tool/plugin/webfetch.ts",
     find: `compatible; OpenCode-User/1.0; +https://opencode.ai`,
     replace: `compatible; CavCode-User/1.0; +https://cavchat.bitlakelab.com/code`,

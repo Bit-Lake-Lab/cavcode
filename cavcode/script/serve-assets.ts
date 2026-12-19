@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 // Serves a built release (dist/cavcode/assets) the way the account API will once it is published, so the installers
 // can be tested from a local copy before `cavchatctl cavcode publish`:
-//   bun cavcode/script/serve-assets.ts <assets dir> [--port 8787] [--host 0.0.0.0]
-//   CAVCODE_API_URL=http://<this machine>:8787 bash install.sh
+//   bun cavcode/script/serve-assets.ts <assets dir> [--port 18787] [--host 0.0.0.0]
+//   CAVCODE_API_URL=http://<this machine>:18787 bash install.sh
 import fs from "fs"
 import path from "path"
 
@@ -42,7 +42,7 @@ const release = (base: string) => ({
 })
 const server = Bun.serve({
   hostname: option("host", "127.0.0.1"),
-  port: Number(option("port", "8787")),
+  port: Number(option("port", "18787")),
   fetch(request) {
     const url = new URL(request.url)
     const base = `${url.protocol}//${url.host}`
