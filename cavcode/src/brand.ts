@@ -2,6 +2,9 @@
 import pkg from "../package.json"
 
 declare const OPENCODE_VERSION: string
+declare const CAVCODE_BUILD: boolean | undefined
+
+const built = typeof CAVCODE_BUILD === "boolean" && CAVCODE_BUILD
 
 const env = (name: string) => process.env[name]?.trim() || undefined
 
@@ -13,6 +16,13 @@ export const Brand = {
   opencode: pkg.upstream.tag.replace(/^v/, ""),
   get api() {
     return (env("CAVCODE_API_URL") ?? "https://cavchat-api.bitlakelab.com").replace(/\/+$/, "")
+  },
+  /** Firebase Authentication endpoints; tests point them at a fake, a built binary always uses Google's. */
+  get identityToolkit() {
+    return (!built && env("CAVCODE_IDENTITY_URL")) || "https://identitytoolkit.googleapis.com"
+  },
+  get secureToken() {
+    return (!built && env("CAVCODE_SECURETOKEN_URL")) || "https://securetoken.googleapis.com"
   },
   web: "https://cavchat.bitlakelab.com",
   docs: "https://cavchat.bitlakelab.com/code/docs",

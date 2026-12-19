@@ -2,12 +2,14 @@
 // Hook: packages/cli/src/index.ts (FORK.md §2, H5).
 import "./env"
 import { Command } from "effect/cli"
-import { Layer } from "effect"
+import { Effect, Layer } from "effect"
 import type { Runtime } from "../../../packages/cli/src/framework/runtime"
 import type { Spec } from "../../../packages/cli/src/framework/spec"
 import { Updater } from "../../../packages/cli/src/services/updater"
 import { Brand } from "../brand"
+import { requireAccount } from "../cli/account"
 import { Handlers as OurHandlers } from "../cli/handlers"
+import { problem } from "../cli/output"
 import { Ours } from "../cli/commands"
 import { locked } from "../lock/switch"
 import { prepareService } from "../service-port"
@@ -50,14 +52,38 @@ function tree<Root extends Spec.Any>(root: Root) {
   return { ...root, spec, commands } as unknown as Root
 }
 
+/** Wraps a command so it first checks that an account is signed in. */
+function signedIn(load: Handlers[number]["load"]): Handlers[number]["load"] {
+  return async () => {
+    const module = await load()
+    return {
+      default: (input: unknown) =>
+        Effect.suspend(() => {
+          try {
+            requireAccount()
+          } catch (error) {
+            problem(error instanceof Error ? error.message : String(error))
+            return Effect.void
+          }
+          return module.default(input)
+        }),
+    }
+  }
+}
+
 export const CavcodeCli = {
   commands: <Root extends Spec.Any>(root: Root, handlers: Handlers): readonly [Root, Handlers] => {
     if (!locked) return [root, handlers]
     const next = tree(root)
+    const run = (root.commands as Record<string, Spec.Any>).run?.spec
     return [
       next,
       [
-        ...handlers.map((handler) => (handler.spec === root.spec ? { ...handler, spec: next.spec } : handler)),
+        ...handlers.map((handler) => {
+          if (handler.spec === root.spec) return { ...handler, spec: next.spec }
+          if (handler.spec === run) return { ...handler, load: signedIn(handler.load) }
+          return handler
+        }),
         ...OurHandlers,
       ],
     ]
