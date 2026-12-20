@@ -1,7 +1,9 @@
 // The engine's client side against a scripted engine (cavchat-p2p docs/ENGINE_API.md): commands and replies, stream
-// events, writes one at a time with back-pressure, the ends of a stream, and an engine that exits.
+// events, bytes held before anyone listens (bounded), writes one at a time with back-pressure (and the sidecar's
+// `BUSY`), the ends of a stream, and an engine that exits.
 import { expect, test } from "bun:test"
 import { Engine, EngineError, type StreamDescription } from "../src/remote/p2p/engine"
+import { earlyLimit } from "../src/remote/p2p/stream"
 import { settle } from "./lib/direct"
 import { ScriptedEngine } from "./lib/engine"
 
@@ -67,6 +69,46 @@ test("bytes that arrive before anyone listens wait; route changes reach the list
   expect(routes).toBe(1)
   expect(stream.direct).toBe(true)
   expect(stream.network).toBe("public")
+})
+
+test("a stream nobody reads holds at most 2 MiB; past that it closes with code 6", async () => {
+  const { transport, stream } = opened()
+  const piece = Buffer.alloc(256 * 1024, 1).toString("base64")
+  for (let sent = 0; sent < earlyLimit; sent += 256 * 1024)
+    transport.emit({ type: "stream_data", stream_id: 1, data: piece })
+  await settle()
+  expect(transport.sent("close")).toEqual([])
+  transport.emit({ type: "stream_data", stream_id: 1, data: piece })
+  await settle()
+  expect(transport.sent("close").at(-1)?.params).toEqual({ stream_id: 1, code: 6 })
+  // Whoever listens late learns it closed, and gets none of what was dropped.
+  const chunks: Uint8Array[] = []
+  const closed: (Error | undefined)[] = []
+  stream.listen({ data: (chunk) => chunks.push(chunk), drain: () => {}, closed: (error) => closed.push(error) })
+  expect(chunks).toEqual([])
+  expect(closed.map((error) => error?.message)).toEqual(["unread (6)"])
+})
+
+test("a write the sidecar answers with BUSY goes again, in order, and nothing is lost", async () => {
+  const { transport, stream } = opened()
+  let busy = 2
+  transport.answer = (method) => {
+    if (method === "write" && busy-- > 0) throw new EngineError("BUSY", "too much waiting to be sent")
+    return {}
+  }
+  let drains = 0
+  const closed: (Error | undefined)[] = []
+  stream.listen({ data: () => {}, drain: () => drains++, closed: (error) => closed.push(error) })
+  stream.write(Buffer.from("first"))
+  await Bun.sleep(20)
+  stream.write(Buffer.from("second"))
+  await Bun.sleep(200)
+  const written = transport.sent("write").map((command) => Buffer.from(command.data!).toString())
+  // The refused bytes go first again, joined with what was queued meanwhile.
+  expect(written).toEqual(["first", "firstsecond", "firstsecond"])
+  expect(stream.buffered).toBe(0)
+  expect(closed).toEqual([])
+  expect(transport.sent("close")).toEqual([])
 })
 
 test("writes go one at a time, small ones joined, big ones split; drain once all are taken", async () => {
