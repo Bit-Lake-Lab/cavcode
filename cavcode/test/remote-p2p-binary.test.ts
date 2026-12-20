@@ -56,6 +56,8 @@ test("versions: local sessions need 0.2.0, and so does a release", () => {
   expect(binary.releasableEngine(undefined)).toContain("no usable")
   expect(binary.releasableEngine("x.y")).toContain("no usable")
   expect(binary.releasableEngine("0.2.0")).toBeUndefined()
+  // The release check reads p2p.json: what is pinned now may ship.
+  expect(binary.releasableEngine(pin.version)).toBeUndefined()
 })
 
 test.skipIf(process.platform === "win32")(
