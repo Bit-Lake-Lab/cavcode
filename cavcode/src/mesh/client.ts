@@ -596,6 +596,23 @@ export function recommended(entries: readonly CatalogModel[], importer?: number)
   return [...fits].sort((a, b) => size(a) - size(b))[0]
 }
 
+/**
+ * What installing the entry downloads now: for an installed model with an update, what the update downloads
+ * (`update_bytes`, SOURCES.md §9); else, or when the runtime does not say, the whole model.
+ */
+export function downloadSize(
+  entry: Pick<CatalogModel, "installed" | "update_available" | "update_bytes" | "download_bytes" | "size_bytes">,
+) {
+  const whole = entry.download_bytes ?? entry.size_bytes
+  return entry.installed && entry.update_available ? (entry.update_bytes ?? whole) : whole
+}
+
+/** An update, with what it downloads: "update · downloads 683 MB". */
+export function updateLabel(entry: Pick<CatalogModel, "update_bytes" | "download_bytes" | "size_bytes">) {
+  const size = formatBytes(entry.update_bytes ?? entry.download_bytes ?? entry.size_bytes)
+  return size ? `update · downloads ${size}` : "update available"
+}
+
 export function formatBytes(bytes: number | undefined) {
   if (!bytes) return ""
   const units = ["B", "KB", "MB", "GB", "TB"]

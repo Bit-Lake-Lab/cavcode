@@ -19,7 +19,7 @@ function describe(entry: CatalogModel, installed: Set<string>, ram: number, pull
     if (entry.update_available)
       return MeshClient.needsNewer(entry, importer)
         ? style.dim("update needs a newer CavCode")
-        : style.yellow("update available")
+        : style.yellow(MeshClient.updateLabel(entry))
     return style.green("installed")
   }
   if (MeshClient.needsNewer(entry, importer)) return style.dim(`needs a newer CavCode (${MeshClient.updateCommand})`)
@@ -49,6 +49,8 @@ export async function list(input: { readonly json: boolean; readonly all: boolea
             ...entry,
             installed: installed.has(entry.id),
             default: settings.model === entry.id,
+            // What `cavcode models pull` downloads now: the update's own size for an installed model with one.
+            downloads_bytes: MeshClient.downloadSize({ ...entry, installed: installed.has(entry.id) }),
             ...(MeshClient.publisher(entry) ? { from: MeshClient.publisher(entry) } : {}),
             ...(MeshClient.needsNewer(entry, info.importer) ? { needs_update: true } : {}),
           })),
@@ -134,10 +136,11 @@ export async function pull(input: { readonly id: string }) {
     throw new Error(MeshClient.explain(new MeshError("MESH-E-ENGINE-TOO-OLD", "importer too old"), entry))
   if (info.offline) line(style.yellow(MeshClient.offlineNote))
   const from = MeshClient.publisher(entry)
-  const size = entry.download_bytes ?? entry.size_bytes
-  const verb = !entry.installed ? "Installing" : entry.update_available ? "Updating" : "Checking"
+  const update = entry.installed && entry.update_available
+  const size = MeshClient.formatBytes(MeshClient.downloadSize(entry))
+  const verb = !entry.installed ? "Installing" : update ? "Updating" : "Checking"
   line(
-    `${verb} ${entry.name ?? entry.id}${size ? ` (${MeshClient.formatBytes(size)})` : ""}${from ? ` from ${from}` : ""}`,
+    `${verb} ${entry.name ?? entry.id}${size ? ` (${update ? `downloads ${size}` : size})` : ""}${from ? ` from ${from}` : ""}`,
   )
   const tty = process.stderr.isTTY
   let last = ""

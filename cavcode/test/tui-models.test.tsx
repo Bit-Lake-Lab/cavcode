@@ -40,7 +40,8 @@ test("a row says where the model comes from", () => {
 test("the rows: installed, available, retired only while installed, newer CavCode, too large", () => {
   const models = [
     entry("installed"),
-    entry("update", { update_available: true }),
+    entry("update", { update_available: true, update_bytes: 683_000_000 }),
+    entry("update-unknown", { update_available: true, download_bytes: 3_580_000_000 }),
     entry("available", { recommended: { code: "small" } }),
     entry("retired", { retired: true }),
     entry("retired-here", { retired: true }),
@@ -49,15 +50,25 @@ test("the rows: installed, available, retired only while installed, newer CavCod
   ]
   const options = catalogOptions(
     { models, importer: 1 },
-    view(["installed", "update", "retired-here"], { model: "installed" }),
+    view(["installed", "update", "update-unknown", "retired-here"], { model: "installed" }),
   )
   const rows = Object.fromEntries(options.map((option) => [option.value.id, option]))
-  expect(Object.keys(rows)).toEqual(["installed", "update", "available", "retired-here", "future", "huge"])
+  expect(Object.keys(rows)).toEqual([
+    "installed",
+    "update",
+    "update-unknown",
+    "available",
+    "retired-here",
+    "future",
+    "huge",
+  ])
   expect(rows.installed).toMatchObject({
     category: "Installed",
     description: "523 MB · 32k context · from Ollama · default",
   })
-  expect(rows.update!.description).toEndWith("update available")
+  // An update says what it downloads on this computer (SOURCES.md §9), else the whole model.
+  expect(rows.update!.description).toEndWith("update · downloads 683 MB")
+  expect(rows["update-unknown"]!.description).toEndWith("update · downloads 3.6 GB")
   expect(rows.available).toMatchObject({ category: "Available", disabled: false })
   expect(rows.available!.description).toEndWith("recommended for small computers")
   expect(rows["retired-here"]).toMatchObject({ category: "Installed" })
