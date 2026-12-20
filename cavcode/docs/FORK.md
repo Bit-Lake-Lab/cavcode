@@ -1134,7 +1134,7 @@ company's ticket desk, through its widget endpoint
 
 ```json
 {
-  "version": "0.9.0",
+  "version": "0.9.1",
   "commit": "<cavs-mesh commit>",
   "api": 1,
   "importer": 1,
