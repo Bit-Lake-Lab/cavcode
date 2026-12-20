@@ -3,6 +3,8 @@
 // endpoint a client announced for an open offer (the gate runs in iroh's handshake hooks); this side then checks the
 // preamble, the offer and frame 0 exactly as on a LAN socket, plus that the stream comes from the endpoint announced
 // for that offer, and removes the entry as soon as the offer is used, expires or its channel closes.
+import os from "os"
+import { canonicalAddress, socketHost, virtualAddresses } from "./address"
 import type { Clock } from "./clock"
 import type { Verified } from "./connection"
 import { PathHandshake } from "./handshake"
@@ -34,10 +36,29 @@ export interface IrohOptions<O extends OfferOwner> {
   readonly deadline: number
   readonly accept: (offer: Offer<O>, verified: Verified) => void
   readonly log?: (message: string) => void
+  /** This computer's interfaces (tests pass their own): addresses only on virtual ones are never offered. */
+  readonly interfaces?: () => NodeJS.Dict<os.NetworkInterfaceInfo[]>
 }
 
-/** IPv6 link-local addresses need a scope id the client cannot know; they are never offered. */
-const offerable = (address: string) => !/^\[fe[89ab][0-9a-f]:/i.test(address)
+/**
+ * The engine's direct addresses an offer may list. IPv6 link-local ones need a scope id the client cannot know, and the
+ * addresses of container and virtual machine interfaces (WSL and Hyper-V's `vEthernet`, Docker, …) mean nothing on the
+ * app's network, where another machine may own the same address; the LAN path leaves out the same interfaces.
+ */
+export function offerableAddresses(
+  addresses: readonly string[],
+  interfaces: () => NodeJS.Dict<os.NetworkInterfaceInfo[]> = () => os.networkInterfaces(),
+) {
+  let virtual: Set<string>
+  try {
+    virtual = virtualAddresses(interfaces())
+  } catch {
+    virtual = new Set()
+  }
+  return addresses.filter(
+    (address) => !/^\[fe[89ab][0-9a-f]:/i.test(address) && !virtual.has(canonicalAddress(socketHost(address))),
+  )
+}
 
 export class IrohPath<O extends OfferOwner> {
   private engine?: IrohEngine
@@ -95,7 +116,7 @@ export class IrohPath<O extends OfferOwner> {
       return {
         endpoint_id: address.endpoint_id,
         relay_url: address.relay_url ?? null,
-        direct_addrs: address.direct_addrs.filter(offerable).slice(0, limits.candidates),
+        direct_addrs: offerableAddresses(address.direct_addrs, this.options.interfaces).slice(0, limits.candidates),
       }
     } catch (error) {
       this.options.log?.(
