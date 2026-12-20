@@ -252,6 +252,9 @@ working when the internet or the relay is down.
   directory; the apps hold their own. Both sides check that the other's
   certificate is valid and of the same account before anything else, so a
   device of another account can neither find the computer nor connect.
+- On the network the computer shows only a name and a key that change every
+  hour, never its device key, so it cannot be followed from one network to
+  another.
 - Signing out on a device, or removing it from the account, ends its local
   sessions within 10 minutes of this computer being online; signing out here
   ends them all and forgets the certificate.
@@ -321,7 +324,7 @@ Answering "always" in the interface does the same for that folder.
 | `CAVCODE_REMOTE=0`               | Keeps remote access off whatever the setting says                                                 |
 | `CAVCODE_REMOTE_DIRECT=0`        | Keeps direct connections off (every device on the relay) whatever the setting says                |
 | `CAVCODE_REMOTE_LOCAL=0`         | Keeps local sessions off whatever the setting says                                                |
-| `CAVCODE_P2P_BIN`                | The connection engine to run instead of the `cavchat-p2p` next to `cavcode` (development)         |
+| `CAVCODE_P2P_BIN`                | Another `cavchat-p2p` to run instead of the one next to `cavcode` (development; not releases)     |
 | `CAVCODE_DISABLE_UPDATE_CHECK=1` | No "new version" notice                                                                           |
 | `CAVCODE_INSTALL_DIR`            | Install directory for the installer and `cavcode upgrade`                                         |
 

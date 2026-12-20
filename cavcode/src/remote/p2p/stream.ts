@@ -5,18 +5,29 @@
 import { closeCodes } from "../direct/protocol"
 import type { ByteStream, StreamHandlers } from "../direct/stream"
 import type { Engine, Network, Route, StreamDescription } from "./engine"
+import { EngineError } from "./sidecar"
 
 /** The most bytes one `write` command carries (the engine takes up to 2 MiB; the line is base64 of it). */
 const chunk = 512 * 1024
 
+/** After the sidecar answers `BUSY` (too many bytes waiting for it), the write is tried again this much later. */
+const busyRetryMs = 50
+
 /** How long a side that finished its direction waits for the peer to finish too before it closes the stream. */
 const lingerMs = 5_000
+
+/**
+ * The most bytes kept for a stream nobody reads yet (between `stream_opened` and the reader taking it). The first
+ * messages of either path are far smaller; a peer that sends more is closed with code 6 instead of growing memory.
+ */
+export const earlyLimit = 2 * 1024 * 1024
 
 export class EngineStream implements ByteStream {
   readonly streamID: number
   readonly endpointID: string
   private handlers?: StreamHandlers
   private early: Uint8Array[] = []
+  private earlyBytes = 0
   private queue: Uint8Array[] = []
   private queued = 0
   private writing = false
@@ -99,6 +110,7 @@ export class EngineStream implements ByteStream {
     this.handlers = next
     const early = this.early
     this.early = []
+    this.earlyBytes = 0
     for (const bytes of early) next.data(bytes)
     if (this.closed) next.closed(this.failure)
   }
@@ -108,8 +120,15 @@ export class EngineStream implements ByteStream {
   /** @internal */ received(base64: string) {
     if (this.closed || !base64) return
     const bytes = Buffer.from(base64, "base64")
-    if (this.handlers) this.handlers.data(bytes)
-    else this.early.push(bytes)
+    if (this.handlers) return this.handlers.data(bytes)
+    this.earlyBytes += bytes.length
+    if (this.earlyBytes > earlyLimit) {
+      this.early = []
+      this.earlyBytes = 0
+      void this.engine.closeStream(this.streamID, closeCodes.limit).catch(() => {})
+      return this.gone("unread", closeCodes.limit)
+    }
+    this.early.push(bytes)
   }
 
   /** @internal */ routed(route: Route, network: Network, rtt?: number) {
@@ -149,7 +168,13 @@ export class EngineStream implements ByteStream {
         const bytes = this.take()
         try {
           await this.engine.write(this.streamID, bytes)
-        } catch {
+        } catch (error) {
+          // The sidecar holds too much for all streams (engine 0.2.0 `BUSY`): the same bytes go again shortly.
+          if (error instanceof EngineError && error.code === "BUSY" && !this.closed) {
+            this.queue.unshift(bytes)
+            await Bun.sleep(busyRetryMs)
+            continue
+          }
           // The stream or the engine is gone; its stream_closed (or the engine's exit) says how.
           if (!this.closed) this.destroy()
           return

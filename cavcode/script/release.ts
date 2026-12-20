@@ -18,6 +18,7 @@ import fs from "fs"
 import path from "path"
 import { brand, hosts, observedBrand, ratchet } from "./locks"
 import { host, meshDist, p2pDist, targets } from "./targets"
+import { engineVersion, releasableEngine } from "../src/remote/p2p/binary"
 
 const root = path.resolve(import.meta.dirname, "..", "..")
 const args = process.argv.slice(2)
@@ -54,7 +55,20 @@ function pinned(name: string, pinFile: string, dist: string, bump: string) {
   return { name, version: pins.version as string, files }
 }
 const mesh = pinned("cavs-mesh", "mesh.json", meshDist, "bump-mesh.ts")
-const companions = [mesh, pinned("cavchat-p2p", "p2p.json", p2pDist, "bump-p2p.ts")]
+const p2p = pinned("cavchat-p2p", "p2p.json", p2pDist, "bump-p2p.ts")
+// The engine must be one the apps can talk to (local sessions changed in 0.2.0), and the binary what the pin says.
+const refusal = releasableEngine(p2p.version)
+if (refusal) throw new Error(refusal)
+const here = host()
+if (here && p2p.files.has(here.name)) {
+  const printed = engineVersion(p2p.files.get(here.name)!)
+  if (printed !== p2p.version) throw new Error(`cavchat-p2p --version says ${printed}, p2p.json says ${p2p.version}`)
+}
+// cavcode and cavs-mesh keep Bun's JIT entitlements; the engine runs with the hardened runtime and none at all.
+const companions = [
+  { ...mesh, entitlements: true },
+  { ...p2p, entitlements: false },
+]
 
 const out = path.join(root, "dist", "cavcode")
 const builds = path.join(out, "build")
@@ -99,16 +113,17 @@ for (const target of chosen) {
   fs.mkdirSync(directory, { recursive: true })
   const binary = path.join(directory, `cavcode${target.exe}`)
   fs.copyFileSync(path.join(builds, target.name, target.output, "bin", `cavcode${target.exe}`), binary)
-  const executables = [binary]
+  const executables = [{ file: binary, entitlements: true }]
   for (const companion of companions) {
     const file = path.join(directory, `${companion.name}${target.exe}`)
     fs.copyFileSync(companion.files.get(target.name)!, file)
-    executables.push(file)
+    executables.push({ file, entitlements: companion.entitlements })
   }
-  for (const file of executables) fs.chmodSync(file, 0o755)
+  for (const { file } of executables) fs.chmodSync(file, 0o755)
   if (target.os === "darwin")
-    for (const file of executables)
-      await $`codesign --force --sign - --options runtime --entitlements ${entitlements} ${file}`.quiet()
+    for (const { file, entitlements: entitled } of executables)
+      if (entitled) await $`codesign --force --sign - --options runtime --entitlements ${entitlements} ${file}`.quiet()
+      else await $`codesign --force --sign - --options runtime ${file}`.quiet()
   fs.copyFileSync(path.join(root, "cavcode", "LICENSE"), path.join(directory, "LICENSE"))
   fs.copyFileSync(path.join(root, "LICENSE"), path.join(directory, "LICENSE.opencode"))
 }

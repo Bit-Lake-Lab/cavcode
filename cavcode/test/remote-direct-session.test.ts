@@ -507,13 +507,20 @@ test("a detached session whose iroh path stays on an iroh relay for 10 s ends", 
   expect(env.closed).toEqual([env.session])
 })
 
-test("a closing session forgets its channel in the engine's allowlist, and so does a relay socket that closes", async () => {
+test("a relay socket that drops leaves what its channel admitted open; a session that closes closes it", async () => {
   const env = setup()
-  const forgotten: string[] = []
-  env.direct.channelClosed = (channel) => void forgotten.push(channel)
+  const forgotten: [string, boolean | undefined][] = []
+  env.direct.channelClosed = (channel, closeOpen) => void forgotten.push([channel, closeOpen])
   env.relay.send({ t: "path.hello", v: 1, paths: ["lan"] })
   await settle()
+  // A detached session lives on its connection for the grace period: the allowlist forgets the channel, nothing more.
   env.session.relayClosed(1001)
-  expect(forgotten).toEqual(["ch_1"])
+  expect(forgotten).toEqual([["ch_1", undefined]])
   expect(env.direct.offers.hasOpen()).toBe(false)
+  const other = setup()
+  const closed: [string, boolean | undefined][] = []
+  other.direct.channelClosed = (channel, closeOpen) => void closed.push([channel, closeOpen])
+  // The relay closed the channel (DIRECT.md §1 rule 8): what it admitted closes at once.
+  other.session.close()
+  expect(closed).toEqual([["ch_1", true]])
 })

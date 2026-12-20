@@ -112,6 +112,8 @@ test("a channel that closes, and the iroh path stopping, empty the engine's allo
   await env.path.admit(offer, client, "ch_1")
   env.path.channelClosed("ch_1")
   expect(env.calls.at(-1)).toBe(`disallow {"channel":"ch_1"}`)
+  env.path.channelClosed("ch_1", true)
+  expect(env.calls.at(-1)).toBe(`disallow {"channel":"ch_1","close_open":true}`)
   env.path.stop()
   expect(env.calls.at(-1)).toBe(`disallow {"all":true}`)
   env.path.detach()

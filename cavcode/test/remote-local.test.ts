@@ -118,15 +118,47 @@ test("a message longer than 1 MiB ends the session; a silent client is lost afte
   expect(big.closed).toEqual([big.session])
 })
 
-test("local sessions count with the relay's clients: a ninth is refused with close code 6", async () => {
+/** A host whose engine holds a certificate of account `acct`, and its acceptLocal. */
+function localHost() {
   const host = new RemoteHost({ port: 1, password: "x", p2p: { binary: null } })
+  Object.defineProperty(host.p2p, "account", { get: () => "acct" })
   const accept = (host as unknown as { acceptLocal: (stream: unknown, description: unknown) => void }).acceptLocal.bind(
     host,
   )
+  return { host, accept }
+}
+
+test("local sessions count with the relay's clients: a ninth is refused with close code 6", async () => {
+  const { accept } = localHost()
   const streams = Array.from({ length: 9 }, () => streamPair("c".repeat(64))[0])
   for (const stream of streams)
     accept(stream, { stream_id: 1, alpn: "local", endpoint_id: "c".repeat(64), dialed: false, peer })
   await settle()
   expect(streams.slice(0, 8).every((stream) => !stream.destroyed)).toBe(true)
   expect(streams[8]!.codes).toEqual([6])
+})
+
+test("a local stream is refused (code 2) unless its peer is a client of the account the host's certificate names", async () => {
+  // The engine checks both certificates; the host checks again what it relies on, and only from `peer`: the stream's
+  // endpoint id is a key the app makes for each epoch.
+  const refused = [undefined, { ...peer, acct: "other" }, { ...peer, role: "host" }]
+  const { accept } = localHost()
+  for (const candidate of refused) {
+    const [stream] = streamPair("c".repeat(64))
+    accept(stream, { stream_id: 1, alpn: "local", endpoint_id: "c".repeat(64), dialed: false, peer: candidate })
+    await settle()
+    expect(stream.codes).toEqual([2])
+  }
+  // A host without a certificate (local sessions off, or refused) admits nobody.
+  const bare = new RemoteHost({ port: 1, password: "x", p2p: { binary: null } })
+  const [stream] = streamPair("c".repeat(64))
+  ;(bare as unknown as { acceptLocal: (stream: unknown, description: unknown) => void }).acceptLocal(stream, {
+    stream_id: 1,
+    alpn: "local",
+    endpoint_id: "c".repeat(64),
+    dialed: false,
+    peer,
+  })
+  await settle()
+  expect(stream.codes).toEqual([2])
 })

@@ -1,7 +1,8 @@
 // The p2p engine end to end (cavchat-cloud docs/DIRECT.md §4, §5): the real host with the real cavchat-p2p sidecar,
 // the fake relay and account API (which signs certificates with the contract's test authority), and an app's engine
 // as a second sidecar. The `iroh` path: offer, allowlist, handshake, switching. Local sessions: certificates, the
-// session itself, revocation, another account, sign-out. Skipped when no sidecar build is on this machine.
+// session itself, revocation, another account, sign-out. Skipped when no sidecar build is on this machine; the local
+// session tests need an engine of 0.2.0 or later (per-epoch local endpoints), which the host requires for them.
 import "./lib/home"
 import fs from "fs"
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
@@ -11,6 +12,8 @@ import { LocalClient, P2PClient, testSidecar } from "./fake/p2p-client"
 import { PathClient } from "./fake/path-client"
 
 const binary = testSidecar()
+const { engineVersion, supportsLocal } = await import("../src/remote/p2p/binary")
+const localCapable = !!binary && supportsLocal(engineVersion(binary))
 
 const cloud = startFakeCloud({ features: ["path-report", "iroh"], pingInterval: 1_000 })
 process.env.CAVCODE_API_URL = cloud.url
@@ -91,12 +94,20 @@ async function relayClient() {
   return PathClient.connect({ api: cloud.url, hostID: target.id, hostPublicKey: target.public_key, ...credentials })
 }
 
+/** The host's current local endpoint (a new one each epoch), as an app would find it on this network. */
+async function localTarget() {
+  await until(() => !!host.p2p.advertised, "host advertised")
+  const [current] = await host.p2p.localEndpoints()
+  if (!current) throw new Error("the host has no local endpoint")
+  return { endpointID: current.endpoint_id, addrs: [`127.0.0.1:${current.port}`] }
+}
+
 /** An app's local session to the host with a fresh certificate for `session`. */
 async function localSession(session = cloud.session()) {
   const client = await engine()
   await client.certify(cloud.url, session)
-  await until(() => !!host.p2p.advertised, "host advertised")
-  const { stream, description } = await client.dialLocal(host.p2p.endpointID!, [`127.0.0.1:${host.p2p.port}`])
+  const target = await localTarget()
+  const { stream, description } = await client.dialLocal(target.endpointID, target.addrs)
   return { client, session, app: new LocalClient(stream, description) }
 }
 
@@ -175,53 +186,65 @@ describe.skipIf(!binary)("p2p engine", () => {
     app.close()
   })
 
-  test("a local session: certificates checked by the engines, path.info both ways, then the tunnel", async () => {
-    const { app, session } = await localSession()
-    const info = await app.info
-    expect(info).toMatchObject({ t: "path.info", v: 1, name: "Test Mac", device_id: "dev_mac" })
-    expect(await app.request("GET", "/api/session")).toEqual({
-      status: 200,
-      body: { data: [{ id: "ses_1", title: "Fix the tests" }] },
-    })
-    await until(
-      () => device((entry) => entry.path === "local")?.id === `dev_${session.sessionId}`,
-      "status shows local",
-    )
-    expect(device((entry) => entry.path === "local")).toMatchObject({ name: "Pixel 9", platform: "android" })
-    expect(cloud.certificates.some((entry) => entry.role === "host" && entry.session === credentials.sessionId)).toBe(
-      true,
-    )
-    if (process.platform !== "win32") expect(fs.statSync(Paths.remoteCertificate).mode & 0o777).toBe(0o600)
-    app.close()
-    await until(() => !device((entry) => entry.path === "local"), "local session gone")
-  })
+  test.skipIf(!localCapable)(
+    "a local session: certificates checked by the engines, path.info both ways, then the tunnel",
+    async () => {
+      const { app, session } = await localSession()
+      const info = await app.info
+      expect(info).toMatchObject({ t: "path.info", v: 1, name: "Test Mac", device_id: "dev_mac" })
+      expect(await app.request("GET", "/api/session")).toEqual({
+        status: 200,
+        body: { data: [{ id: "ses_1", title: "Fix the tests" }] },
+      })
+      await until(
+        () => device((entry) => entry.path === "local")?.id === `dev_${session.sessionId}`,
+        "status shows local",
+      )
+      expect(device((entry) => entry.path === "local")).toMatchObject({ name: "Pixel 9", platform: "android" })
+      expect(cloud.certificates.some((entry) => entry.role === "host" && entry.session === credentials.sessionId)).toBe(
+        true,
+      )
+      if (process.platform !== "win32") expect(fs.statSync(Paths.remoteCertificate).mode & 0o777).toBe(0o600)
+      app.close()
+      await until(() => !device((entry) => entry.path === "local"), "local session gone")
+    },
+  )
 
-  test("the apps of the account find this computer on this network (DNS-SD)", async () => {
-    const client = await engine()
-    await client.certify(cloud.url, cloud.session())
-    await until(() => !!host.p2p.advertised, "host advertised")
-    const found = new Promise<Record<string, unknown>>((resolve) =>
-      client.engine.listen({ stream: () => {}, peerFound: (peer) => resolve(peer as never) }),
-    )
-    await client.engine.browseStart()
-    const peer = await Promise.race([found, Bun.sleep(8_000).then(() => undefined)])
-    expect(peer).toMatchObject({ endpoint_id: host.p2p.endpointID, name: "Test Mac", dev: "dev_mac" })
-  })
+  test.skipIf(!localCapable)(
+    "the apps of the account find this computer on this network (DNS-SD), never its device key",
+    async () => {
+      const client = await engine()
+      await client.certify(cloud.url, cloud.session())
+      const target = await localTarget()
+      const found = new Promise<Record<string, unknown>>((resolve) =>
+        client.engine.listen({ stream: () => {}, peerFound: (peer) => resolve(peer as never) }),
+      )
+      await client.engine.browseStart()
+      const peer = await Promise.race([found, Bun.sleep(8_000).then(() => undefined)])
+      expect(peer).toMatchObject({ endpoint_id: target.endpointID, name: "Test Mac", dev: "dev_mac" })
+      // The record names the per-epoch local endpoint: the device key (the path endpoint) never shows on the network.
+      expect(peer?.endpoint_id).not.toBe(host.p2p.endpointID)
+    },
+  )
 
-  test("a revoked account session loses its local session within one revocation refresh", async () => {
-    const { app, session } = await localSession()
-    await app.info
-    await until(() => !!device((entry) => entry.path === "local"), "local session listed")
-    cloud.end(session.sessionId)
-    const closed = await app.closed
-    expect(closed).toEqual({ reason: "peer_closed", code: 3 })
-    await until(() => !device((entry) => entry.path === "local"), "local session gone")
-  })
+  test.skipIf(!localCapable)(
+    "a revoked account session loses its local session within one revocation refresh",
+    async () => {
+      const { app, session } = await localSession()
+      await app.info
+      await until(() => !!device((entry) => entry.path === "local"), "local session listed")
+      cloud.end(session.sessionId)
+      const closed = await app.closed
+      expect(closed).toEqual({ reason: "peer_closed", code: 3 })
+      await until(() => !device((entry) => entry.path === "local"), "local session gone")
+    },
+  )
 
-  test("a device of another account cannot open a local session", async () => {
+  test.skipIf(!localCapable)("a device of another account cannot open a local session", async () => {
     const client = await engine()
     await client.certify(cloud.url, cloud.session({ uid: "uid-2" }))
-    const failed = await client.dialLocal(host.p2p.endpointID!, [`127.0.0.1:${host.p2p.port}`]).then(
+    const target = await localTarget()
+    const failed = await client.dialLocal(target.endpointID, target.addrs).then(
       ({ stream }) => stream.closedBy?.reason ?? "open",
       (error) => String(error.code ?? error),
     )
@@ -229,17 +252,23 @@ describe.skipIf(!binary)("p2p engine", () => {
     expect(device((entry) => entry.path === "local")).toBeUndefined()
   })
 
+  test.skipIf(localCapable)("an engine older than 0.2.0 runs the iroh path but never local sessions", async () => {
+    await Bun.sleep(500)
+    expect(host.p2p.advertised).toBeUndefined()
+    expect(cloud.certificates.some((entry) => entry.role === "host")).toBe(false)
+    expect(logs.some((line) => line.includes("older than 0.2.0: local sessions stay off"))).toBe(true)
+  })
+
   test("sign-out ends local and iroh sessions and forgets the device key and certificate", async () => {
-    const { app } = await localSession()
-    await app.info
+    const app = localCapable ? (await localSession()).app : undefined
+    await app?.info
     const client = await engine()
     const relay = await relayClient()
     const offer = await relay.hello(["iroh"], client.endpointID)
     const { stream } = await relay.connectIroh(offer, client)
     cloud.revoke()
     await running
-    const closed = await app.closed
-    expect(closed.reason).toBe("peer_closed")
+    if (app) expect((await app.closed).reason).toBe("peer_closed")
     await until(() => stream.isClosed, "iroh stream closed")
     expect(fs.existsSync(Paths.remoteIdentity)).toBe(false)
     expect(fs.existsSync(Paths.remoteCertificate)).toBe(false)

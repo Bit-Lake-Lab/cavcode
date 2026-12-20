@@ -1,9 +1,8 @@
 // The p2p engine's sidecar process (cavchat-p2p docs/ENGINE_API.md, "Sidecar"): one JSON object per line each way on
 // stdin and stdout. A line with `id` is the reply to the command with that id; any other line is an event. Closing
 // stdin shuts the engine down and the process exits. Logs go to stderr only when CCP_LOG is set, and never carry
-// keys, offers or content.
-import fs from "fs"
-import path from "path"
+// keys, offers or content. The process gets a minimal environment (binary.ts).
+import { engineEnvironment } from "./binary"
 
 /** A command the engine refused (`ok: false`), or the process went away before it answered. */
 export class EngineError extends Error {
@@ -30,14 +29,6 @@ export interface SidecarOptions {
 /** The longest line the sidecar reads; a reply or event is far shorter. */
 const maxLine = 4 * 1024 * 1024
 
-/** The sidecar next to the running CavCode binary, or the one `CAVCODE_P2P_BIN` names (development and tests). */
-export function sidecarBinary(): string | undefined {
-  const configured = process.env.CAVCODE_P2P_BIN?.trim()
-  if (configured) return configured
-  const bundled = path.join(path.dirname(process.execPath), `cavchat-p2p${process.platform === "win32" ? ".exe" : ""}`)
-  return fs.existsSync(bundled) ? bundled : undefined
-}
-
 export class Sidecar {
   private readonly process: Bun.Subprocess<"pipe", "pipe", "pipe" | "ignore">
   private readonly pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>()
@@ -52,7 +43,7 @@ export class Sidecar {
       stdin: "pipe",
       stdout: "pipe",
       stderr: logging ? "pipe" : "ignore",
-      env: { ...process.env, ...options.env },
+      env: engineEnvironment(options.env),
     })
     this.exited = this.process.exited.then((code) => {
       this.fail(new EngineError("SHUTDOWN", `the engine exited (${code})`))

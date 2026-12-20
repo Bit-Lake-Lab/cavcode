@@ -304,11 +304,26 @@ at most one a second per channel, with the path the host writes on.
 The host runs the p2p engine (`cavchat-p2p`, shipped next to `cavcode`,
 driven over stdin/stdout as in `cavchat-p2p/docs/ENGINE_API.md`) while remote
 access is on and direct connections are on and the relay lists `iroh`, or
-while local sessions are on (3.7). It hands the engine the relay's
-`iroh_relays`, or lets it use iroh's own when there are none. The engine's
-secret key is the computer's device identity: it is kept in the state
-directory (`remote-identity.json`, mode 0600, tied to the account session),
-never logged, and forgotten on sign-out.
+while local sessions are on (3.7). A release runs only the engine next to it,
+and only if its SHA-256 is the one `p2p.json` pins for the platform; it
+starts it with a minimal environment (PATH, HOME, the temporary folder, the
+locale and `CCP_LOG`; no `DYLD_*` or `LD_*`).
+
+- **Relays.** Only the `iroh` path needs iroh relays. While it is wanted the
+  host hands the engine the relay's `iroh_relays` (at most 8 `https://` URLs
+  without credentials; anything else in the list is dropped), or lets it use
+  iroh's own when there are none; with local sessions alone the engine starts
+  with no relays, and it restarts when that changes while it is idle. An
+  engine that refuses the relays starts again without them for as long as the
+  relay lists the same ones.
+- **Device key.** The engine's secret key is the computer's device identity:
+  it is kept in the state directory (`remote-identity.json`, mode 0600, tied
+  to the account session), never logged, and forgotten on sign-out. Only a
+  stored key that is not 32 bytes of base64 is replaced; an engine that
+  refuses to start never costs the key.
+- **Restarts.** An engine that exits starts again after 5 s, doubling up to
+  5 minutes while it keeps exiting (logged once); one that ran a minute
+  starts from 5 s again.
 
 - A `path.hello` whose `paths` list `iroh` and that carries the client's
   `iroh.endpoint_id` (64 lowercase hex digits) gets `iroh` in the offer: the
@@ -323,7 +338,9 @@ never logged, and forgotten on sign-out.
   engine admitted it for that offer. The rest (single use, 5 s, the host's
   `path.auth`, siblings closed) is as in 3.6.1, and the engine's allowlist
   entry is removed as soon as the offer is used or expires, or its channel
-  closes.
+  closes. When the relay closes the channel, the `iroh` connections it
+  admitted close at once too (`disallow` with `close_open`); when only the
+  relay socket drops they stay, for the grace of 3.6.4.
 - **Only direct.** An `iroh` connection carries the session only while its
   route is direct: until then the host does not switch to it, and one that is
   not direct within 10 s is closed (the session stays on the relay). If the
@@ -335,7 +352,9 @@ never logged, and forgotten on sign-out.
   `direct · this network` when the engine reports a private network and
   `direct · internet` otherwise.
 - QUIC close codes the host uses on engine streams: 0 normal, 1 not allowed,
-  5 shutdown, 6 limit, 7 timeout (DIRECT.md §4).
+  2 certificate, 5 shutdown, 6 limit, 7 timeout (DIRECT.md §4). A stream that
+  receives more than 2 MiB before the host reads it closes with 6; a write
+  the engine answers with `BUSY` is sent again 50 ms later.
 
 **Development hosts.** A production host offers only its own addresses and
 reads no override. `cavcode/script/dev-remote-host.ts` passes fixed ones to
@@ -345,36 +364,56 @@ as the Android emulator's `10.0.2.2`, on `127.0.0.1`) and `--direct-port`.
 With `--engine [<path>]` it also runs the real engine (`--engine-port`,
 `--iroh-relays`, `--no-local`), and the fake account API signs certificates
 with the contract's test authority, which the host trusts instead of the
-production one; its line on stdout then carries the engine's `endpoint_id`,
-UDP `port` and that `authority`. `CAVCODE_P2P_BIN` points the tests and the
-dev host at a locally built engine.
+production one; its line on stdout then carries the engine's `version`, the
+path endpoint's `endpoint_id` and UDP `port`, the current `local_endpoints`
+(`[{endpoint_id, port, epoch, accepting}]`, current first) and that
+`authority`, and stderr logs `[host] local endpoint …` each time the local
+endpoint rotates and the engine's connection counters as they change.
+`CAVCODE_P2P_BIN` points the tests and the dev host at a locally built
+engine; a release binary ignores it.
 
 ### 3.7 Local sessions (`cavcode/local/1`)
 
 Defined in DIRECT.md §5. An app of the same account on the same network uses
 the computer without the relay: no channel, no relay socket, just the
 engine. They are on by default and follow `remote on --local | --no-local`
-(`CAVCODE_REMOTE_LOCAL=0` forces them off).
+(`CAVCODE_REMOTE_LOCAL=0` forces them off). They need engine 0.2.0 or later:
+with an older one the host runs only the `iroh` path and never advertises
+(0.1.0 and 0.2.0 peers cannot hold local sessions together). The engine runs
+them on its own local endpoints, a new key and UDP port every hour, never on
+the path endpoint or the device key; the app dials the endpoint id and
+private addresses of the record it found.
 
 - **Certificate.** While online, the host asks its engine for a proof
   (`cert_proof` with the account session id), sends it to
   `POST /v1/remote/certificate`, keeps the answer in the state directory
   (`remote-certificate.json`, mode 0600, tied to the session and the
   engine's endpoint) and hands it to the engine with the pinned production
-  authorities. It renews it when less than 3 days are left, at start and
-  every 24 h while online; it forgets it on sign-out, on `4401` and when the
-  engine refuses it. A stored certificate keeps local sessions working while
-  offline.
-- **Revocations.** Every 10 minutes while online the host fetches
-  `GET /v1/remote/revocations` and hands the list to the engine, which closes
-  the local sessions of revoked account sessions (close code 3) and refuses
-  new ones. The list is kept with the certificate.
+  authorities. The certificate is stored only once the engine has taken it,
+  with the expiry the engine read from it. It renews it when less than 3 days
+  are left, at start and every 24 h while online; failed requests wait 2
+  minutes, doubling up to 6 hours, never less than the API's `Retry-After`
+  (429, 503) and never twice within a minute, also across reconnections. A
+  renewal the engine refuses leaves the previous certificate in force while
+  more than a day of it is left (and tries again later); with less, local
+  sessions stop at once until a certificate is accepted. It forgets the
+  certificate on sign-out, on `4401` and when the engine refuses a stored
+  one. A stored certificate keeps local sessions working while offline.
+- **Revocations.** Every 10 minutes while online, and while the engine holds
+  a certificate, the host fetches `GET /v1/remote/revocations` and hands the
+  list to the engine, which closes the local sessions of revoked account
+  sessions (close code 3) and refuses new ones. The list is kept with the
+  certificate.
 - **Discovery.** With a valid certificate the engine advertises the computer
   on DNS-SD with its name and device id, readable only by devices of the
   account. Local sessions off clear the engine's certificate (and so the
   advertisement and every local session); the stored file stays.
 - **Session.** The engine verifies the peer's certificate (same account,
-  role `client`, not expired, not revoked) before the host sees the stream.
+  role `client`, not expired, not revoked, bound to the connection) before
+  the host sees the stream; the host checks the account and role again from
+  the stream's `peer` and closes with code 2 on a mismatch. The stream's
+  endpoint id is a key the app makes for each epoch: identity comes only from
+  `peer`.
   Messages are a u32 big-endian length and JSON, at most 1 MiB each. The host
   sends `path.info {name, app_version, device_id}` first; the client must
   send its own `path.info {name, platform?}` as its first message within 5 s

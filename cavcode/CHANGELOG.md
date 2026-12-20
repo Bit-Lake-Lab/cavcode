@@ -18,6 +18,19 @@
   them off and `--local` turns them on again.
 - Direct connections: a device that moves back to the relay and closes its
   direct connection right away no longer loses its open event streams.
+- Connection engine hardening, ahead of the release: CavCode ships
+  `cavchat-p2p` 0.2.0, whose local sessions use a new key and port every hour
+  and never show this computer's device key on the network; it runs only the
+  engine installed next to it, checked against the pinned hash, with a minimal
+  environment, and restarts it with growing pauses if it keeps exiting. A
+  relay's list of iroh relays can no longer replace the device key or stop
+  local sessions, and with local sessions alone the engine uses no relay at
+  all. A certificate renewal the engine refuses keeps the previous one (and
+  its revocations) in force, or stops local sessions when it is about to
+  expire; failed renewals wait longer each time and honour the account
+  service's `Retry-After`. Local sessions also check the peer's account and
+  role on the host, and a relay that closes a channel closes the peer-to-peer
+  connections it let in at once.
 
 ## 0.2.3
 

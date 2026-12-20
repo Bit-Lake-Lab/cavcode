@@ -14,7 +14,9 @@ import type { ByteStream } from "./stream"
 export interface IrohEngine {
   addr(waitMs?: number): Promise<IrohCandidate>
   allow(entry: { endpoint_id: string; offer: string; channel?: string; expires_in_ms?: number }): Promise<unknown>
-  disallow(which: { offer: string } | { channel: string } | { all: true }): Promise<unknown>
+  disallow(
+    which: ({ offer: string } | { channel: string } | { all: true }) & { close_open?: boolean },
+  ): Promise<unknown>
 }
 
 /** An engine stream the host did not dial, as `stream_opened` describes it. */
@@ -111,9 +113,13 @@ export class IrohPath<O extends OfferOwner> {
     void this.engine?.disallow({ offer: offer.key }).catch(() => {})
   }
 
-  /** A relay channel closed: whatever was admitted for it goes. */
-  channelClosed(channel: string) {
-    void this.engine?.disallow({ channel }).catch(() => {})
+  /**
+   * A relay channel is gone: whatever was admitted for it leaves the allowlist. When the relay closed the channel
+   * (`closeOpen`), the path streams admitted through it close at once too (DIRECT.md §1 rule 8); when only the relay
+   * socket dropped they stay, since a detached session lives on its connection for the grace period (§3.8).
+   */
+  channelClosed(channel: string, closeOpen = false) {
+    void this.engine?.disallow({ channel, ...(closeOpen ? { close_open: true } : {}) }).catch(() => {})
   }
 
   /** A stream the engine opened on `cavcode/path/1`: the handshake of §4.3 step 2, then the owner of its offer. */

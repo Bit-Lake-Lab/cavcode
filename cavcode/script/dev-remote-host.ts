@@ -24,9 +24,12 @@
 // --engine       run the p2p engine: the given cavchat-p2p, else CAVCODE_P2P_BIN, else the build p2p.json pins under
 //                CAVCODE_P2P_DIST (default /Volumes/Data/cavcode-dist/p2p). The relay then lists `iroh`, and the apps
 //                must trust the test authority printed as `authority` (never the production one)
-// --engine-port  a fixed UDP port for the engine (IPv4 and IPv6) instead of a random one
+// --engine-port  a fixed UDP port for the engine's path endpoint (IPv4 and IPv6) instead of a random one; local
+//                sessions use the engine's own local endpoints (0.2.0: a new key and port every hour, printed as
+//                `local_endpoints` and logged on stderr as `[host] local endpoint …` when they change)
 // --iroh-relays  comma-separated iroh relay URLs the relay hands the host, or `default` for iroh's own; without it the
-//                engine runs with no relay at all (direct addresses only, enough on one network or with an emulator)
+//                engine runs with no relay at all (direct addresses only, enough on one network or with an emulator).
+//                `http://` URLs (a local test relay) work only with a debug build of the engine
 // --no-local     no local sessions (they are on by default with --engine)
 //
 // Typical runs:
@@ -37,7 +40,8 @@
 //   phone on the Wi-Fi: --listen 0.0.0.0:8787                        app API base printed as `api`
 //
 // It prints one JSON line on stdout with what an app needs (API base URLs, ID token, session id, host id, key and
-// fingerprint; with --engine also the engine's endpoint id, UDP port and the test authority), then logs what the host
+// fingerprint; with --engine also the engine's version, endpoint id, UDP port, local endpoints and the test authority),
+// then logs what the host
 // does (devices, paths, path reports) on stderr. Ctrl-C stops it.
 import "../test/lib/home"
 import fs from "fs"
@@ -176,6 +180,8 @@ const host = new RemoteHost({
     binary: engine ?? null,
     local,
     noRelays: !!engine && !irohRelays,
+    // A local test relay is http://; only a debug build of the engine takes one.
+    allowHttpRelays: true,
     ...(enginePort ? { port: enginePort } : {}),
     authorities: [testAuthority],
   },
@@ -189,12 +195,17 @@ const loopbackListen = wildcard || listenHost === "127.0.0.1" || listenHost === 
 const hostPart = (host: string) => (host.includes(":") ? `[${host}]` : host)
 
 let printed = ""
+let firstSeen = 0
 const announce = async () => {
   const registered = [...cloud.hosts.values()].at(-1)
   if (!registered || registered.id === printed) return
-  // With the engine, wait for its endpoint id, so the line has everything.
+  firstSeen ||= Date.now()
+  // With the engine, wait for its endpoint id and, for local sessions, its first local endpoint (10 s at most), so
+  // the line has everything.
   if (engine && !host.p2p.endpointID) return
+  if (engine && local && !host.p2p.advertised && Date.now() - firstSeen < 10_000) return
   printed = registered.id
+  const localEndpoints = engine ? await host.p2p.localEndpoints() : []
   stdout(
     JSON.stringify({
       api: `http://${hostPart(publicHost)}:${port}`,
@@ -213,8 +224,11 @@ const announce = async () => {
       direct_port: directPort ?? null,
       engine: engine
         ? {
+            version: host.p2p.engineVersion ?? null,
             endpoint_id: host.p2p.endpointID,
-            port: host.p2p.port,
+            port: host.p2p.pathPort,
+            // What apps dial for a local session (current first); found by DNS-SD on a real network.
+            local_endpoints: localEndpoints,
             iroh_relays: irohRelays === "default" ? "default" : relayList,
             local,
             authority: testAuthority,
@@ -233,9 +247,31 @@ const watcher = setInterval(() => {
   reports = cloud.pathReports.length
 }, 250)
 
+// The engine opens a new local endpoint every epoch: say so, for apps that cannot browse (emulators). Its counters of
+// connection attempts show what reached it (accepted, retried, refused, ignored).
+let currentLocal = ""
+let currentIncoming = ""
+const rotations = setInterval(() => {
+  if (!engine) return
+  void host.p2p.engineStatus().then((status) => {
+    const current = local ? status?.local?.endpoints?.[0] : undefined
+    const key = current ? `${current.endpoint_id}:${current.port}` : ""
+    if (key !== currentLocal) {
+      currentLocal = key
+      if (current) console.error(`[host] local endpoint ${JSON.stringify(current)}`)
+    }
+    const incoming = status?.incoming ? JSON.stringify(status.incoming) : ""
+    if (incoming && incoming !== currentIncoming) {
+      currentIncoming = incoming
+      console.error(`[host] engine connection attempts ${incoming}`)
+    }
+  })
+}, 5_000)
+
 const stop = async () => {
   clearInterval(ticker)
   clearInterval(watcher)
+  clearInterval(rotations)
   controller.abort()
   await running.catch(() => undefined)
   service.stop(true)

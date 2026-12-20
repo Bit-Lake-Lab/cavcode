@@ -50,7 +50,7 @@ const local = Bun.serve({
   },
 })
 
-const credentials = cloud.session()
+const credentials = cloud.session({ deviceId: "dev_mac" })
 AccountStore.write({
   uid: "uid-1",
   email: "ana@example.com",
@@ -221,6 +221,14 @@ test("after a relay restart the session stays on its direct connection and resum
   // Still answering on the direct connection without any relay.
   expect((await app.request("GET", "/api/session")).status).toBe(200)
   await until(() => cloud.hosts.size > 0 && registered().id !== oldHost, "host registered again")
+  // The app finds the computer again under its new host id by the device id the hosts list carries.
+  const listed = (await (
+    await fetch(`${cloud.url}/v1/remote/hosts`, {
+      headers: { authorization: `Bearer ${credentials.idToken}`, "x-cavchat-session": credentials.sessionId },
+    })
+  ).json()) as { hosts: { id: string; device_id: string | null; connected_at: string }[] }
+  expect(listed.hosts.map((entry) => [entry.id, entry.device_id])).toEqual([[registered().id, "dev_mac"]])
+  expect(Number.isNaN(Date.parse(listed.hosts[0]!.connected_at))).toBe(false)
   const resumed = await app.resume(registered().id, registered().public_key)
   expect(resumed).toEqual({ t: "path.resumed", v: 1, ok: true })
   await until(() => device(app.channel)?.detached === undefined && device(app.channel)?.path === "lan", "resumed")

@@ -129,9 +129,12 @@ export class DirectService {
     return offerMessage({ offer: offer.key, secret: Buffer.from(offer.secret).toString("base64url"), lan, iroh })
   }
 
-  /** A relay channel closed: the engine forgets whatever it admitted for it (§4.2). */
-  channelClosed(channel: string) {
-    this.iroh.channelClosed(channel)
+  /**
+   * A relay channel is gone: the engine forgets whatever it admitted for it (§4.2), and with `closeOpen` (the channel
+   * was closed, not just its socket dropped) closes the path streams it admitted (§1 rule 8).
+   */
+  channelClosed(channel: string, closeOpen = false) {
+    this.iroh.channelClosed(channel, closeOpen)
   }
 
   /** Revokes every offer and stops the listener (remote access stops, or direct connections are turned off). */
