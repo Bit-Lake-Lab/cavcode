@@ -116,21 +116,21 @@ test("the service answers each hello with an offer or the refusal the contract n
   const fake = servers()
   const service = new DirectService({ clock, servers: fake.factory, addresses: lan("192.168.0.62") })
   const a = owner("a")
-  const offer = await service.offer(a, ["lan", "iroh"])
+  const offer = await service.offer(a, { paths: ["lan", "iroh"] })
   expect(offer).toMatchObject({ t: "path.offer", v: 1, expires_in: 60, lan: [{ host: "192.168.0.62", port: 50731 }] })
   expect(offer).not.toHaveProperty("iroh")
   // Only the offered address is listened on.
   expect(fake.events).toEqual(["listen 192.168.0.62 0"])
-  expect(await service.offer(a, ["iroh"])).toEqual({ t: "path.offer", v: 1, refused: "unavailable" })
-  expect(await service.offer(a, [])).toEqual({ t: "path.offer", v: 1, refused: "unavailable" })
-  for (let i = 0; i < 3; i++) await service.offer(a, ["lan"])
-  expect(await service.offer(a, ["lan"])).toEqual({ t: "path.offer", v: 1, refused: "busy" })
+  expect(await service.offer(a, { paths: ["iroh"] })).toEqual({ t: "path.offer", v: 1, refused: "unavailable" })
+  expect(await service.offer(a, { paths: [] })).toEqual({ t: "path.offer", v: 1, refused: "unavailable" })
+  for (let i = 0; i < 3; i++) await service.offer(a, { paths: ["lan"] })
+  expect(await service.offer(a, { paths: ["lan"] })).toEqual({ t: "path.offer", v: 1, refused: "busy" })
   // One listener for every offer.
   expect(fake.events).toEqual(["listen 192.168.0.62 0"])
 
   service.setEnabled(false)
   expect(fake.events).toEqual(["listen 192.168.0.62 0", "close 192.168.0.62"])
-  expect(await service.offer(a, ["lan"])).toEqual({ t: "path.offer", v: 1, refused: "disabled" })
+  expect(await service.offer(a, { paths: ["lan"] })).toEqual({ t: "path.offer", v: 1, refused: "disabled" })
 })
 
 test("every offered address is listened on with the same port; one that cannot be bound is not offered", async () => {
@@ -145,7 +145,7 @@ test("every offered address is listened on with the same port; one that cannot b
     ],
     port: 8788,
   })
-  const offer = await service.offer(owner("a"), ["lan"])
+  const offer = await service.offer(owner("a"), { paths: ["lan"] })
   expect(offer.lan).toEqual([
     { host: "192.168.0.62", port: 8788 },
     { host: "10.0.2.2", port: 8788 },
@@ -159,26 +159,26 @@ test("the listener stops once no offer is open, and an offer without addresses o
   const fake = servers()
   let addresses = [{ host: "10.0.0.5", bind: "10.0.0.5" }]
   const service = new DirectService({ clock, servers: fake.factory, addresses: async () => addresses })
-  await service.offer(owner("a"), ["lan"])
+  await service.offer(owner("a"), { paths: ["lan"] })
   expect(service.listening).toBe(50731)
   clock.advance(60_000)
   expect(service.listening).toBeUndefined()
   expect(fake.events).toEqual(["listen 10.0.0.5 0", "close 10.0.0.5"])
 
   addresses = []
-  expect(await service.offer(owner("a"), ["lan"])).toEqual({ t: "path.offer", v: 1, refused: "unavailable" })
+  expect(await service.offer(owner("a"), { paths: ["lan"] })).toEqual({ t: "path.offer", v: 1, refused: "unavailable" })
   expect(service.listening).toBeUndefined()
 
   fake.failNext()
   addresses = [{ host: "10.0.0.5", bind: "10.0.0.5" }]
-  expect(await service.offer(owner("b"), ["lan"])).toEqual({ t: "path.offer", v: 1, refused: "unavailable" })
+  expect(await service.offer(owner("b"), { paths: ["lan"] })).toEqual({ t: "path.offer", v: 1, refused: "unavailable" })
 })
 
 test("one source cannot hold the handshake slots or keep the listener open (review regression)", async () => {
   const clock = new FakeClock()
   const fake = servers()
   const service = new DirectService({ clock, servers: fake.factory, addresses: lan("192.168.0.62") })
-  await service.offer(owner("s1"), ["lan"])
+  await service.offer(owner("s1"), { paths: ["lan"] })
   const attacker = "192.168.0.66"
   const held: NonNullable<ReturnType<typeof fake.connect>>[] = []
   const open = () => {
@@ -221,7 +221,7 @@ test("IPv6 sources are limited and throttled per /64, whatever address in it the
   const clock = new FakeClock()
   const fake = servers()
   const service = new DirectService({ clock, servers: fake.factory, addresses: lan("fd8a:99b1:11de:d101::5") })
-  await service.offer(owner("s1"), ["lan"])
+  await service.offer(owner("s1"), { paths: ["lan"] })
   const from = (n: number) => fake.connect("fd8a:99b1:11de:d101::5", `fd8a:99b1:11de:d101::${n.toString(16)}`)!
   const waiting = [1, 2, 3, 4].map(from)
   const fifth = from(5)
@@ -247,7 +247,7 @@ test("turning direct off while the listener binds leaves nothing listening (revi
   const fake = servers()
   const service = new DirectService({ clock: new FakeClock(), servers: fake.factory, addresses: lan("192.168.0.62") })
   fake.hold()
-  const pending = service.offer(owner("s1"), ["lan"])
+  const pending = service.offer(owner("s1"), { paths: ["lan"] })
   await settle()
   service.setEnabled(false)
   fake.release()
@@ -263,7 +263,7 @@ test("the channel closing while the listener binds leaves nothing listening (rev
   const service = new DirectService({ clock, servers: fake.factory, addresses: lan("192.168.0.62") })
   const first = owner("s1")
   fake.hold()
-  const pending = service.offer(first, ["lan"])
+  const pending = service.offer(first, { paths: ["lan"] })
   await settle()
   service.offers.revoke(first)
   fake.release()
@@ -272,7 +272,7 @@ test("the channel closing while the listener binds leaves nothing listening (rev
   expect(service.listening).toBeUndefined()
   expect(fake.events).toEqual(["listen 192.168.0.62 0", "close 192.168.0.62"])
   // The next offer binds afresh and its port works.
-  const next = await service.offer(owner("s2"), ["lan"])
+  const next = await service.offer(owner("s2"), { paths: ["lan"] })
   expect(next.lan).toEqual([{ host: "192.168.0.62", port: 50731 }])
   expect(service.listening).toBe(50731)
   expect(fake.connect("192.168.0.62", "192.168.0.20")).toBeDefined()
@@ -283,10 +283,10 @@ test("an offer made while a stopped start is still binding gets a listener of it
   const service = new DirectService({ clock: new FakeClock(), servers: fake.factory, addresses: lan("192.168.0.62") })
   const first = owner("s1")
   fake.hold()
-  const stale = service.offer(first, ["lan"])
+  const stale = service.offer(first, { paths: ["lan"] })
   await settle()
   service.offers.revoke(first)
-  const fresh = service.offer(owner("s2"), ["lan"])
+  const fresh = service.offer(owner("s2"), { paths: ["lan"] })
   await settle()
   fake.release()
   await settle()

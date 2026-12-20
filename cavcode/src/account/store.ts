@@ -30,8 +30,11 @@ export function write(account: Account) {
   writeJson(Paths.account, account, 0o600)
 }
 
+/** Signs out on this computer: the account, and the device key and certificate made for its session go with it. */
 export function clear() {
   removeFile(Paths.account)
+  removeFile(Paths.remoteIdentity)
+  removeFile(Paths.remoteCertificate)
 }
 
 export * as AccountStore from "./store"

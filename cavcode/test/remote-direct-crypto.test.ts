@@ -1,11 +1,21 @@
 // cavcode-path/1 crypto against the contract's test vectors (cavchat-cloud docs/direct-vectors.json): path keys, the
-// resume key and proof, frames on the wire, frames that must be refused, and the preambles.
+// resume key and proof, frames on the wire, frames that must be refused, the preambles, and the device certificates
+// the fake account API signs.
 import { expect, test } from "bun:test"
 import vectors from "./fixtures/direct-vectors.json"
 import { FrameDecoder, FrameOpener, FrameSealer, frameNonce } from "../src/remote/direct/frames"
 import { connectionKeys, resumeKey, resumeProof, verifyResumeProof } from "../src/remote/direct/keys"
 import { decodePathPreamble, encodePathPreamble } from "../src/remote/direct/preamble"
 import type { DirectKind } from "../src/remote/direct/protocol"
+import {
+  accountTag,
+  discoveryKey,
+  otherAuthority,
+  signCertificate,
+  testAuthority,
+  verifyCertificate,
+  verifyProof,
+} from "./fake/authority"
 
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex")
 const bytes = (text: string) => new Uint8Array(Buffer.from(text, "hex"))
@@ -93,4 +103,40 @@ test("preambles match the vectors for both kinds and are told apart by type", ()
   expect(hex(decodePathPreamble("lan", bytes(lan.hex))!.conn)).toBe(lan.conn_hex)
   expect(decodePathPreamble("lan", bytes(iroh.hex))).toBeUndefined()
   expect(decodePathPreamble("iroh", bytes(lan.hex))).toBeUndefined()
+})
+
+// --- Device certificates (§5.2), as the fake account API makes them: the tests' local sessions rest on these.
+
+test("the fake account API derives acct and the discovery key, checks proofs and signs certificates as the vectors", () => {
+  const certificates = vectors.certificates
+  expect(accountTag(certificates.uid)).toBe(certificates.acct)
+  expect(discoveryKey(certificates.uid)).toBe(certificates.discovery_key)
+  for (const request of certificates.requests) {
+    expect(request.proof_input).toBe(`cavcode-cert/1|${request.session_id}|${request.role}|${request.public_key}`)
+    expect(verifyProof(request.session_id, request)).toBe(true)
+    expect(verifyProof("ses_other", request)).toBe(false)
+    expect(verifyProof(request.session_id, { ...request, role: request.role === "host" ? "client" : "host" })).toBe(
+      false,
+    )
+  }
+  for (const [index, entry] of certificates.certificates.entries()) {
+    expect(verifyCertificate(entry.certificate, testAuthority.public_key)).toBe(true)
+    expect(verifyCertificate(entry.certificate, otherAuthority.public_key)).toBe(false)
+    const payload = JSON.parse(entry.payload_json)
+    const request = certificates.requests[index]!
+    // ECDSA signatures differ each time; the payload must be the same bytes, and the signature must verify.
+    const signed = signCertificate({
+      uid: certificates.uid,
+      dev: payload.dev,
+      sid: payload.sid,
+      role: payload.role,
+      key: request.public_key,
+      iat: payload.iat,
+      exp: payload.exp,
+    })
+    expect(signed.certificate.split(".")[0]).toBe(entry.payload)
+    expect(verifyCertificate(signed.certificate, testAuthority.public_key)).toBe(true)
+  }
+  const forged = signCertificate({ uid: "u", dev: "d", sid: "s", role: "host", key: "k", forged: true })
+  expect(verifyCertificate(forged.certificate, testAuthority.public_key)).toBe(false)
 })

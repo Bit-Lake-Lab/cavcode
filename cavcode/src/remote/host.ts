@@ -1,6 +1,7 @@
 // The remote host: the background service's socket to the relay (cavchat-cloud docs/API.md, "CavCode remote
 // sessions"), one session per connected app, each tunnelling the service's own API (remote-api.md) over its relay
-// channel or a direct connection (cavchat-cloud docs/DIRECT.md).
+// channel or a direct connection (cavchat-cloud docs/DIRECT.md), and the apps on local sessions through the p2p
+// engine, which work without the relay (DIRECT.md §5).
 import fs from "fs"
 import path from "path"
 import { SignedOutError } from "../account/api"
@@ -24,9 +25,13 @@ import {
   protocol,
   toBase64url,
 } from "./crypto"
-import type { PathKind } from "./direct/protocol"
+import { closeCodes, type PathKind } from "./direct/protocol"
 import { type DirectOptions, DirectService } from "./direct/service"
 import type { Timer } from "./direct/clock"
+import { LocalSession } from "./local/session"
+import type { StreamDescription } from "./p2p/engine"
+import { HostEngine, type P2POptions } from "./p2p/host"
+import type { EngineStream } from "./p2p/stream"
 import { RelayChannel } from "./relay-channel"
 import { RemoteSession, type SessionContext, type SessionDevice } from "./session"
 import { RemoteStatusFile, type RemoteStatus } from "./status"
@@ -40,7 +45,12 @@ export interface HostOptions {
   readonly log?: (message: string) => void
   /** Direct connections: on unless `enabled` is false; tests also inject clocks, servers and addresses. */
   readonly direct?: DirectOptions
+  /** The p2p engine: local sessions on unless `local` is false; tests and the dev host pick the binary and authorities. */
+  readonly p2p?: P2POptions
 }
+
+/** Clients per host, relay channels and local sessions together (cavchat-cloud docs/CAVCODE.md §4, DIRECT.md §5.4). */
+const maxClients = 8
 
 /** The relay socket while it is registered, and what the relay said it supports (DIRECT.md §2.1). */
 interface RelayLink {
@@ -129,6 +139,8 @@ export class RemoteHost {
   private readonly channels = new Map<string, RelayChannel>()
   /** Every live session, attached or detached. */
   private readonly sessions = new Set<RemoteSession>()
+  /** Apps on local sessions, without the relay. */
+  private readonly locals = new Set<LocalSession>()
   /** Channels whose keys are still being derived; their first frames wait for them. */
   private readonly opening = new Map<string, Promise<void>>()
   private status: Omit<RemoteStatus, "pid" | "updated"> = { state: "connecting", devices: [] }
@@ -139,6 +151,8 @@ export class RemoteHost {
   /** Path reports waiting to go, by channel. */
   private readonly reports = new Map<string, Timer>()
   readonly direct: DirectService
+  readonly p2p: HostEngine
+  private name = "CavCode"
 
   constructor(private readonly options: HostOptions) {
     this.log = options.log ?? (() => {})
@@ -160,6 +174,16 @@ export class RemoteHost {
         this.publish({})
       },
     }
+    this.p2p = new HostEngine(
+      {
+        direct: this.direct,
+        log: this.log,
+        name: () => this.name,
+        local: (stream, description) => this.acceptLocal(stream, description),
+        changed: () => this.publish({}),
+      },
+      options.p2p,
+    )
   }
 
   private publish(change: Partial<Omit<RemoteStatus, "pid" | "updated">>) {
@@ -167,7 +191,12 @@ export class RemoteHost {
       ...this.status,
       ...change,
       direct: this.direct.isEnabled,
-      devices: [...this.sessions].map((session) => session.device),
+      local: this.p2p.localOn,
+      advertised: !!this.p2p.advertised,
+      devices: [
+        ...[...this.sessions].map((session) => session.device),
+        ...[...this.locals].flatMap((session) => (session.device ? [session.device] : [])),
+      ],
     }
     RemoteStatusFile.write(this.status)
   }
@@ -179,6 +208,14 @@ export class RemoteHost {
   setDirect(enabled: boolean) {
     if (!this.direct.setEnabled(enabled)) return
     if (!enabled) for (const session of [...this.sessions]) session.directDisabled()
+    this.p2p.directChanged()
+    this.publish({})
+  }
+
+  /** Turns local sessions on or off while running (DIRECT.md §6): off stops advertising and ends the local sessions. */
+  setLocal(enabled: boolean) {
+    if (!this.p2p.setLocal(enabled)) return
+    if (!enabled) for (const session of [...this.locals]) session.close(closeCodes.shutdown)
     this.publish({})
   }
 
@@ -189,12 +226,16 @@ export class RemoteHost {
     } finally {
       this.closeSessions()
       this.direct.stop()
+      // Signed out: the device key and certificate go too (DIRECT.md §5.1).
+      if (AccountStore.read()) await this.p2p.stop()
+      else await this.p2p.signedOut()
     }
   }
 
   private async loop(signal: AbortSignal) {
     const key = await hostKey()
     const name = (this.options.name ?? hostName()).slice(0, 60) || "CavCode"
+    this.name = name
     this.publish({ state: "connecting", name, fingerprint: await fingerprint(key.publicKey) })
     let delay = 1_000
     while (!signal.aborted) {
@@ -219,6 +260,7 @@ export class RemoteHost {
       const started = Date.now()
       const result = await this.connect(key, name, credentials, signal)
       this.link = undefined
+      this.p2p.offline()
       for (const timer of this.reports.values()) timer.cancel()
       this.reports.clear()
       // A session on a direct path outlives the relay socket for a while; 4401 and turning remote off end them all.
@@ -301,6 +343,7 @@ export class RemoteHost {
           case "registered":
             registered = true
             this.link = { features: new Set(strings(message.features)), irohRelays: strings(message.iroh_relays), send }
+            this.p2p.registered(this.link)
             this.log(`remote access connected as ${message.host_id}`)
             return this.publish({ state: "connected", hostID: message.host_id, error: undefined })
           case "open": {
@@ -385,6 +428,38 @@ export class RemoteHost {
     for (const relay of this.channels.values()) relay.close()
     this.channels.clear()
     for (const session of [...this.sessions]) session.close()
+    for (const session of [...this.locals]) session.close(closeCodes.shutdown)
+  }
+
+  /**
+   * A local session the engine admitted after checking both certificates (DIRECT.md §5.4): counted with the relay's
+   * clients, at most 8 in all; one more is refused with close code 6.
+   */
+  private acceptLocal(stream: EngineStream, description: StreamDescription) {
+    if (!description.peer || this.sessions.size + this.locals.size >= maxClients)
+      return stream.destroy(closeCodes.limit)
+    const session = new LocalSession(
+      {
+        local: this.local,
+        checks: this.context.checks,
+        clock: this.direct.clock,
+        timing: this.direct.timing,
+        log: this.log,
+        info: () => ({
+          name: this.name,
+          app_version: Brand.version.slice(0, 30),
+          device_id: this.p2p.deviceID ?? AccountStore.read()?.deviceId,
+        }),
+        changed: () => this.publish({}),
+        closed: (closed) => {
+          if (this.locals.delete(closed)) this.publish({})
+        },
+      },
+      stream,
+      description.peer,
+    )
+    this.locals.add(session)
+    session.start()
   }
 
   /**

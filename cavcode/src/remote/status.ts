@@ -5,7 +5,10 @@ import type { PathKind } from "./direct/protocol"
 import { readJson, writeJson } from "../util/json-file"
 
 export interface RemoteDevice {
-  /** The relay channel the device came on last; it changes when a session resumes on a new channel. */
+  /**
+   * The relay channel the device came on last; it changes when a session resumes on a new channel. A local session
+   * has none: `local:` and its session id.
+   */
   readonly channel: string
   /** The session's own id, stable across a resume. */
   readonly session?: string
@@ -17,6 +20,8 @@ export interface RemoteDevice {
   readonly since: number
   /** Where this computer's messages to the device travel (cavchat-cloud docs/DIRECT.md §3.9). */
   readonly path?: PathKind
+  /** On `iroh`: whether the device's address is on this network or on the internet. */
+  readonly network?: "private" | "public"
   /** The relay socket dropped while the device was on a direct path; it has 10 minutes to resume. */
   readonly detached?: boolean
 }
@@ -31,6 +36,9 @@ export interface RemoteStatus {
   readonly devices: readonly RemoteDevice[]
   /** Whether direct connections are on (they are unless turned off). */
   readonly direct?: boolean
+  /** Whether local sessions are on (they are unless turned off), and whether this computer is advertised now. */
+  readonly local?: boolean
+  readonly advertised?: boolean
   readonly error?: string
   readonly updated: number
 }
@@ -38,12 +46,12 @@ export interface RemoteStatus {
 /** How the status names a device's path (cavchat-cloud docs/DIRECT.md §3.9). */
 export function pathLabel(device: RemoteDevice) {
   const label =
-    device.path === "lan"
+    device.path === "lan" || (device.path === "iroh" && device.network === "private")
       ? "direct · this network"
       : device.path === "iroh"
         ? "direct · internet"
         : device.path === "local"
-          ? "local"
+          ? "local · without the relay"
           : "relay"
   return device.detached ? `${label} · relay lost, waiting` : label
 }

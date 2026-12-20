@@ -25,13 +25,16 @@ export class Offer<O extends OfferOwner = OfferOwner> {
   ) {}
 }
 
-export interface OfferOptions {
+export interface OfferOptions<O extends OfferOwner = OfferOwner> {
   readonly clock: Clock
   readonly random?: (length: number) => Uint8Array
   readonly ttl?: number
   readonly perOwner?: number
-  /** Called when an offer stops being open (used, expired, revoked): the listener may stop when none is left. */
-  readonly onSettled?: () => void
+  /**
+   * Called when an offer stops being open (used, expired, revoked): the listener may stop when none is left, and the
+   * p2p engine's allowlist drops its entry.
+   */
+  readonly onSettled?: (offer: Offer<O>) => void
 }
 
 export class OfferRegistry<O extends OfferOwner = OfferOwner> {
@@ -40,7 +43,7 @@ export class OfferRegistry<O extends OfferOwner = OfferOwner> {
   private readonly ttl: number
   private readonly perOwner: number
 
-  constructor(private readonly options: OfferOptions) {
+  constructor(private readonly options: OfferOptions<O>) {
     this.random = options.random ?? randomBytes
     this.ttl = options.ttl ?? timing.offer
     this.perOwner = options.perOwner ?? limits.offers
@@ -72,7 +75,7 @@ export class OfferRegistry<O extends OfferOwner = OfferOwner> {
     if (offer.state !== "open" || offer.expiresAt <= this.now()) return false
     offer.state = "used"
     wipe(offer.secret)
-    this.options.onSettled?.()
+    this.options.onSettled?.(offer)
     return true
   }
 
@@ -117,7 +120,7 @@ export class OfferRegistry<O extends OfferOwner = OfferOwner> {
     offer.state = state
     wipe(offer.secret)
     this.offers.delete(offer.key)
-    if (wasOpen) this.options.onSettled?.()
+    if (wasOpen) this.options.onSettled?.(offer)
   }
 
   private now() {
