@@ -1,5 +1,13 @@
 # CavCode releases
 
+## Unreleased
+
+- Ships cavs-mesh 0.9.1: models that write their tool calls in the Llama,
+  Qwen2.5 (Hermes), Mistral or DeepSeek format can edit files and run
+  commands, so the catalog can offer them for coding.
+- An idle model runtime with cavs-mesh 0.9.0 is replaced by 0.9.1 the next
+  time CavCode uses it.
+
 ## 0.2.8
 
 - Ships cavs-mesh 0.9.0: an update of a model that is already installed
