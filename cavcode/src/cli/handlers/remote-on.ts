@@ -4,6 +4,7 @@ import { Cause, Effect, Option } from "effect"
 import { Service } from "@opencode/client/effect/service"
 import { Runtime } from "../../../../packages/cli/src/framework/runtime"
 import { ServerConnection } from "../../../../packages/cli/src/services/server-connection"
+import { Firewall } from "../../remote/firewall"
 import { Remote } from "../commands"
 import { problem } from "../output"
 import { printStatus, requireSignedIn, setDirect, setEnabled, setLocal, waitFor } from "../remote"
@@ -43,7 +44,7 @@ export default Runtime.handler(
         20_000,
       ),
     )
-    printStatus()
+    printStatus({ firewall: yield* Effect.promise(() => Firewall.statusHints()) })
   }),
 )
 

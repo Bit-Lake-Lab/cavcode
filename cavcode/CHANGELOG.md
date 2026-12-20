@@ -1,5 +1,19 @@
 # CavCode releases
 
+## Unreleased
+
+- Windows: `cavcode remote firewall` lets the CavChat apps on your network
+  through Windows Firewall, which otherwise keeps out direct connections and
+  local sessions to a Windows computer. It adds two rules for CavCode's own
+  programs, for the local subnet only, on Private and work networks
+  (`--public` adds Public networks too, `--remove` deletes them), asking for
+  administrator rights. `cavcode remote status` and `/remote` say when the
+  firewall or a network Windows calls Public is in the way, and what to run.
+  Sessions through the relay, and peer-to-peer connections it sets up, work
+  without any rule.
+- Peer-to-peer offers from Windows no longer list the addresses of WSL,
+  Hyper-V and other virtual network adapters, which the apps cannot reach.
+
 ## 0.2.4
 
 - Peer-to-peer connections: a CavChat app that is not on the same network can
