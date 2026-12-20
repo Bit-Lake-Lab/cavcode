@@ -1,7 +1,7 @@
 # CavCode fork design
 
 CavCode is a fork of [opencode](https://opencode.ai) (MIT, © opencode / Anomaly).
-It runs only local models on CAVS Mesh and gets them only from our model hub. It
+It runs only local models on CAVS Mesh, listed only by our backend's signed catalog. It
 signs in with the CavChat account, and the CavChat apps of the same account can
 drive it remotely. The cross-repository contract is
 `cavchat-cloud/docs/CAVCODE.md`, called "the contract" below. This file covers
@@ -14,7 +14,10 @@ changed. The day-to-day sync procedure is in [`SYNC.md`](SYNC.md).
 Since 0.2.0 CavCode shares one model runtime and one model folder per computer
 with the CavChat desktop app. That contract is `cavchat-cloud/docs/MODELS.md`
 ("MODELS.md" below); it wins over this file and over the contract where they
-differ (runtime folder, catalog file, API level, events).
+differ (runtime folder, catalog file, API level, events). Since 0.2.6 the
+catalog is our backend's catalog v5 and models come from their publishers
+(Ollama, Hugging Face): `cavchat-cloud/docs/SOURCES.md` ("SOURCES.md" below)
+wins where it differs from both.
 
 - Line numbers refer to upstream tag `v2.6.4`, the base.
 - All churn figures were measured on `upstream/dev` on 2026-12-18.
@@ -528,7 +531,8 @@ but with a dynamic endpoint:
   `%USERPROFILE%\.local\share\cavchat\runtime`. `CAVCHAT_RUNTIME_DIR` moves it
   (`CAVCODE_MODELS_DIR` is a deprecated alias; `CAVCHAT_RUNTIME_DIR` wins). It
   holds the store, `serve.json`, `serve.lock`, the optional `config.json`
-  `{"source"}` and `serve.log` (appended by whichever app started serve). Only
+  `{"catalog", "source"}`, `downloads/` (installs in progress, kept for a
+  resume) and `serve.log` (appended by whichever app started serve). Only
   serve opens the store. `cavcode/src/paths.ts`: `Paths.runtime*`.
 - **Migration** (MODELS.md §5, `Mesh.migrate`): on a start where the shared
   folder holds no store yet (no `models/` and no `installed.json`; a
@@ -541,29 +545,40 @@ but with a dynamic endpoint:
   removed only when it is left empty.
 - **Mesh lifecycle (`mesh/ensure.ts`), shared by the service, the CLI and
   tests:**
-  1. Read `<runtime>/serve.json` (`{pid,url,token,version,api}`; no `api`
-     counts as 0). If `GET {url}/health` returns `ok`, apply the API rule
-     (step 3).
+  1. Read `<runtime>/serve.json` (`{pid,url,token,version,api,importer,features}`;
+     no `api` counts as 0, no `features` as none). If `GET {url}/health`
+     returns `ok`, apply the API rule (step 3).
   2. Otherwise spawn `cavs-mesh` from `dirname(process.execPath)`, detached,
      with the flags of MODELS.md §3, the same CavChat uses:
-     `serve --source <source> --data-dir <runtime> --state-file <runtime>/serve.json --listen 127.0.0.1:0 --api-token <32 random bytes> --require "signed-by <pinned key>" --catalog-key cavchat/catalog.json --idle-exit 900`.
+     `serve --source <source> --data-dir <runtime> --state-file <runtime>/serve.json --listen 127.0.0.1:0 --api-token <32 random bytes> --require "signed-by <pinned key>" --catalog-key cavchat/catalog.json --idle-exit 900 [--catalog <catalog>]`.
      `<source>` is `CAVCODE_HUB_URL` (tests), else `config.json`'s `source`,
-     else `mesh.json`'s `hub`. Wait for a fresh healthy state file (60 s): a
-     second `serve` may have found a live one and exited 0.
-  3. **API rule** (MODELS.md §3), replacing 0.1.0's version equality; only the
-     API level decides, never the version. The live runtime has `api` ≥
-     `mesh.json`'s `api` (the pinned binary's level): use it whatever its
-     version (never downgrade). Lower and idle: stop it and spawn ours. Lower
-     and busy: use it, and check again after 30 s. Idle = `GET /v1/status` has
-     no `pulls`, `loading` is null, and `streams` (api 1) is 0; events
-     subscribers are not counted. If the runtime CavCode just spawned reports
-     less than `mesh.json` says (a wrong pin), that process stops replacing
-     runtimes, so it never restarts them on every request.
+     else `mesh.json`'s `hub`. `--catalog` is passed only when `config.json`
+     has `catalog` (a URL, a path, or `hub` for the hub's v4 file catalog), as
+     CavChat does; without it serve reads our backend's catalog v5
+     (`https://cavchat-api.bitlakelab.com/v1/models/catalog`, built into
+     serve, signature checked against the pinned hub key). Wait for a fresh
+     healthy state file (60 s): a second `serve` may have found a live one and
+     exited 0.
+  3. **API rule** (MODELS.md §3), replacing 0.1.0's version equality; the API
+     level and the features decide, never the version. The live runtime has
+     `api` > `mesh.json`'s `api`, or the same `api` and every feature of
+     `mesh.json`'s `features` (the pinned binary's): use it whatever its
+     version (never downgrade). Lower `api`, or the same `api` without one of
+     the features (`sources`: a serve from before model sources, CavChat's or
+     CavCode 0.2.5's), and idle: stop it and spawn ours. Lower and busy: use
+     it for what it supports (its catalog, its phase names; no licence route),
+     and check again after 30 s. The state file says it is older; its
+     `/v1/status` (`api`, `features`) confirms it before it is stopped. Idle =
+     `GET /v1/status` has no `pulls`, `loading` is null, and `streams` (api 1)
+     is 0; events subscribers are not counted. Both apps pin the same binary,
+     so they never replace each other. If the runtime CavCode just spawned
+     reports less than `mesh.json` says (a wrong pin), that process stops
+     replacing runtimes, so it never restarts them on every request.
   4. The signing key is **pinned in `mesh.json`** and never read from the
      catalog.
   5. Dev and test overrides: `CAVCODE_MESH_BIN`, `CAVCODE_MESH_URL` +
      `CAVCODE_MESH_TOKEN`, `CAVCHAT_RUNTIME_DIR`, `CAVCODE_HUB_URL`,
-     `CAVCODE_MESH_IDLE_EXIT`.
+     `CAVCODE_MESH_IDLE_EXIT`; serve itself reads `CAVS_MESH_CATALOG`.
 - **Events (`mesh/events.ts`, MODELS.md §4).** `MeshEvents.follow` never
   starts the runtime: with none running nothing can change the store, so it
   watches the state file (stat every second) and connects to `/v1/events` when
@@ -795,33 +810,51 @@ commands are dropped and reported):
 
 ## 5. Branding
 
-| Item                  | Value                                                                                                                                                                                                                                              | Where                                                                          |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Binary                | `cavcode` (`cavcode.exe`)                                                                                                                                                                                                                          | H7 `CavcodeBuild.binary`; root command name via the `OPENCODE_CLI_NAME` define |
-| Data dirs             | `~/.local/share/cavcode`, `~/.config/cavcode`, `~/.cache/cavcode`, `~/.local/state/cavcode` (XDG; `%APPDATA%`-style on Windows, as upstream)                                                                                                       | H1                                                                             |
-| Database              | `<data>/opencode.db` (internal name kept)                                                                                                                                                                                                          | —                                                                              |
-| Service               | own `service.json` in our state dir; own default port (0xCAFE, 0x7CAF on Windows)                                                                                                                                                                  | ServiceConfig                                                                  |
-| Version               | `OPENCODE_VERSION` = CavCode version (`0.1.0`), so the service version check and user agent stay consistent. The opencode version comes from `upstream.tag`. `--version` prints `0.1.0 (opencode 2.6.4)`                                           | H5 `CavcodeCli.version`, H7 define                                             |
-| Channel               | `OPENCODE_CHANNEL=latest` (release flags off)                                                                                                                                                                                                      | release script                                                                 |
-| Logo and name         | CavChat mark (half blocks, the mark's violet → cyan gradient, darker on light themes; only in terminals of 33×32 or more) above the CavCode wordmark; terminal title, help and dialogs via rewrites                                                | H4, H16 (`cavcode/src/tui/mark.tsx`), 2.3                                      |
-| Agent identity        | system prompts say CavCode (rewrites on prompt `.txt` files)                                                                                                                                                                                       | 2.3                                                                            |
-| Our env vars          | `CAVCODE_API_URL` (dev/staging cloud), `CAVCODE_MESH_BIN`, `CAVCODE_MESH_URL`, `CAVCODE_MESH_TOKEN`, `CAVCHAT_RUNTIME_DIR` (`CAVCODE_MODELS_DIR` deprecated alias), `CAVCODE_HUB_URL` (tests), `CAVCODE_REMOTE=0` (force off)                      | `cavcode/src`                                                                  |
-| Upstream env vars     | `OPENCODE_*` keep working and are documented as advanced                                                                                                                                                                                           | —                                                                              |
-| Our settings          | `~/.config/cavcode/cavcode.json`: `{ model, remote: {enabled, name} }`. Kept apart from the opencode config schema, so it never collides with it. The hub override is the runtime folder's `config.json` (MODELS.md §1), shared with CavChat       | `cavcode/src`                                                                  |
-| Project files         | read as upstream: `opencode.json[c]`, `.opencode/`, `AGENTS.md` (and `.claude`/`.agents` compatibility). A project works with both tools                                                                                                           | —                                                                              |
-| System and MDM config | upstream locations (`/etc/opencode`, `ai.opencode.managed`, …) still apply. An admin's opencode policies also bind CavCode. Accepted                                                                                                               | —                                                                              |
-| LICENSE               | upstream MIT file **unchanged**                                                                                                                                                                                                                    | —                                                                              |
-| NOTICE (new, root)    | "CavCode is based on opencode (https://opencode.ai, https://github.com/anomalyco/opencode), Copyright (c) 2025 opencode, MIT License", plus the third-party notices of bundled npm packages (generated from the build metafile) and of `cavs-mesh` | `cavcode/script/notice.ts`                                                     |
-| README                | what CavCode is, install, "Built on opencode" credit with links                                                                                                                                                                                    | H12                                                                            |
+| Item                  | Value                                                                                                                                                                                                                                                      | Where                                                                          |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Binary                | `cavcode` (`cavcode.exe`)                                                                                                                                                                                                                                  | H7 `CavcodeBuild.binary`; root command name via the `OPENCODE_CLI_NAME` define |
+| Data dirs             | `~/.local/share/cavcode`, `~/.config/cavcode`, `~/.cache/cavcode`, `~/.local/state/cavcode` (XDG; `%APPDATA%`-style on Windows, as upstream)                                                                                                               | H1                                                                             |
+| Database              | `<data>/opencode.db` (internal name kept)                                                                                                                                                                                                                  | —                                                                              |
+| Service               | own `service.json` in our state dir; own default port (0xCAFE, 0x7CAF on Windows)                                                                                                                                                                          | ServiceConfig                                                                  |
+| Version               | `OPENCODE_VERSION` = CavCode version (`0.1.0`), so the service version check and user agent stay consistent. The opencode version comes from `upstream.tag`. `--version` prints `0.1.0 (opencode 2.6.4)`                                                   | H5 `CavcodeCli.version`, H7 define                                             |
+| Channel               | `OPENCODE_CHANNEL=latest` (release flags off)                                                                                                                                                                                                              | release script                                                                 |
+| Logo and name         | CavChat mark (half blocks, the mark's violet → cyan gradient, darker on light themes; only in terminals of 33×32 or more) above the CavCode wordmark; terminal title, help and dialogs via rewrites                                                        | H4, H16 (`cavcode/src/tui/mark.tsx`), 2.3                                      |
+| Agent identity        | system prompts say CavCode (rewrites on prompt `.txt` files)                                                                                                                                                                                               | 2.3                                                                            |
+| Our env vars          | `CAVCODE_API_URL` (dev/staging cloud), `CAVCODE_MESH_BIN`, `CAVCODE_MESH_URL`, `CAVCODE_MESH_TOKEN`, `CAVCHAT_RUNTIME_DIR` (`CAVCODE_MODELS_DIR` deprecated alias), `CAVCODE_HUB_URL` (tests), `CAVCODE_REMOTE=0` (force off)                              | `cavcode/src`                                                                  |
+| Upstream env vars     | `OPENCODE_*` keep working and are documented as advanced                                                                                                                                                                                                   | —                                                                              |
+| Our settings          | `~/.config/cavcode/cavcode.json`: `{ model, remote: {enabled, name} }`. Kept apart from the opencode config schema, so it never collides with it. The catalog and hub overrides are the runtime folder's `config.json` (MODELS.md §1), shared with CavChat | `cavcode/src`                                                                  |
+| Project files         | read as upstream: `opencode.json[c]`, `.opencode/`, `AGENTS.md` (and `.claude`/`.agents` compatibility). A project works with both tools                                                                                                                   | —                                                                              |
+| System and MDM config | upstream locations (`/etc/opencode`, `ai.opencode.managed`, …) still apply. An admin's opencode policies also bind CavCode. Accepted                                                                                                                       | —                                                                              |
+| LICENSE               | upstream MIT file **unchanged**                                                                                                                                                                                                                            | —                                                                              |
+| NOTICE (new, root)    | "CavCode is based on opencode (https://opencode.ai, https://github.com/anomalyco/opencode), Copyright (c) 2025 opencode, MIT License", plus the third-party notices of bundled npm packages (generated from the build metafile) and of `cavs-mesh`         | `cavcode/script/notice.ts`                                                     |
+| README                | what CavCode is, install, "Built on opencode" credit with links                                                                                                                                                                                            | H12                                                                            |
 
 ---
 
 ## 6. Models UX
 
-- **Catalog.** The Mesh serves `GET /v1/catalog` (contract §2; since 0.2.0
-  the unified `cavchat/catalog.json` of MODELS.md §2), cached when offline.
+- **Catalog.** The Mesh serves `GET /v1/catalog`. Since 0.2.6 it is our
+  backend's signed catalog v5 (SOURCES.md §4), which serve fetches, verifies
+  and keeps; when it cannot refresh it, it serves the last good copy with
+  `offline: true`, and CavCode says "The model list could not be refreshed, so
+  this is the last one received." (`cavcode models`, before a pull, and a
+  toast and the dialog title in `/download`). A serve from before model
+  sources (no `sources` feature) still serves the hub's v4 file catalog
+  (`cavchat/catalog.json`, MODELS.md §2), and CavCode reads both.
   - Only the entries whose `products` has `code` are offered for download
     (catalogs without `products` are all CavCode's).
+  - **Where it comes from.** Each v5 entry has `publisher` (`ollama`, `hf`,
+    `cavsdb`; else the first `sources[].kind`): the CLI's `FROM` column and
+    `/download` say "from Ollama" / "from Hugging Face"; our own hub's models
+    say nothing (SOURCES.md §9).
+  - **Retired** (`retired: true`): listed only while installed, as
+    "retired: no longer offered, remove only"; it can be chosen (it keeps
+    working) and removed, never installed or updated (`models pull` refuses
+    it; serve answers `model_retired`).
+  - **Needs a newer CavCode**: an entry whose `importer_min` is above the
+    catalog's `importer` (the runtime's) is listed with `--all` and in its own
+    `/download` group, "needs a newer CavCode (cavcode upgrade)", and not
+    installed (`MESH-E-ENGINE-TOO-OLD`).
   - CavChat's models live in the same store. Since 0.2.1 the ones installed
     are listed apart, as "Also installed (from CavChat)", in `cavcode models`
     and the `/download` dialog, so both apps show the same models: those that
@@ -834,27 +867,69 @@ commands are dropped and reported):
     (`os.totalmem()`) are **not offered**.
   - The first-run tier is `recommended.code` (v4), or the single
     `recommended` value of older catalogs.
+- **Install** (SOURCES.md §5, done by serve): resolve, download from the
+  publisher (bytes), verify the digests, convert into the store, check the
+  manifest id, clean up the download. The phases are shown in CavCode's words
+  (`MeshClient.phaseLabel`): `preparing`, `downloading`, `verifying`,
+  `converting`, `checking`, `cleaning up`; an older serve's `resolving`,
+  `downloading`, `verifying`, `ready` read as `preparing`, `downloading`,
+  `verifying`, `unpacking`. A bar and percentage show while a phase counts
+  bytes, with the bytes while downloading.
+- **Resume.** What a pull downloaded stays in `<runtime>/downloads` until the
+  model is installed or removed, so pulling again goes on from there
+  (`MESH-E-SOURCE-UNREACHABLE`, Ctrl-C, a closed CavCode, a pull nobody
+  watched for 10 s). When the pull stream breaks (serve died or the connection
+  dropped; no `done`, no `error`), `MeshClient.pull` calls `ensure()` (which
+  starts serve again) and POSTs the pull again, up to 3 times
+  (`Tuning.resumeAttempts`), telling the CLI ("The model runtime stopped
+  answering; going on from where it stopped (n)") and the TUI footer
+  ("resuming…").
+- **Errors** (SOURCES.md §10). `MeshClient.explain` turns every code into
+  plain words with the action: free N GB (`MESH-E-NO-SPACE`, from
+  `bytes_needed` − `bytes_free`), check the connection and pull again
+  (`MESH-E-SOURCE-UNREACHABLE`, naming the publisher), nothing to do
+  (`MESH-E-SOURCE-GONE`), download again (`MESH-E-DIGEST`), update CavCode
+  (`MESH-E-CONVERT-MISMATCH`, `MESH-E-FORMAT-NEWER`,
+  `MESH-E-ENGINE-TOO-OLD`), try later (`MESH-E-CATALOG-SIGNATURE`,
+  `MESH-E-CATALOG-ROLLBACK`), the reason (`MESH-E-UNSUPPORTED`), and
+  `model_retired`, `model_not_found`, `cancelled`. A code written inside a
+  broader one's message (`MESH-E-UNSUPPORTED: …`) is read too. The CLI says
+  "run cavcode models pull <id>"; the TUI "pick it again in /download". A
+  download CavChat cancelled is not reported as a failure.
+- **Licence.** `GET /v1/models/{id}/license` (text/plain, the publisher's
+  licence layer or file): `cavcode models license <id>` and ctrl+l in
+  `/download` (a scrollable dialog). `404 license_not_found` (most Hugging
+  Face repositories), or a serve without the route: the entry's `license` and
+  `license_url` instead.
 - **Shared with CavChat.** A download started in CavChat shows in the TUI
   footer and as `downloading N%` in `cavcode models`; a pull of the same model
   joins it. Removing a model asks for confirmation and says "CavChat uses it
   too" when its `products` has `chat` (every CavCode model has); `models rm`
-  needs `--force` without a terminal.
+  needs `--force` without a terminal. `DELETE` also deletes the model's
+  downloads.
 - **CLI** (talks to the Mesh directly through `mesh/ensure.ts`):
-  - `cavcode models` / `models list`: name, id, size, context,
-    installed / update available.
-  - `cavcode models pull <id>`: a progress bar from the SSE `progress` events
-    (`resolving → downloading → verifying → ready`, bytes). Ctrl-C leaves the
-    pull running in the Mesh; it is joined next time.
+  - `cavcode models` / `models list`: id, name, size, context, from, and a
+    state (installed / update available / retired / needs a newer CavCode /
+    the install's phase). `--json` adds `from` and `needs_update`.
+  - `cavcode models pull <id>`: "Installing <name> (<size>) from <publisher>",
+    then a progress bar by phase (one line per phase without a terminal).
+    Ctrl-C leaves the pull running in the Mesh for 10 s; the next pull joins
+    it or resumes it.
   - `cavcode models rm <id>`.
   - `cavcode models use <id>`: sets the default model in our settings.
+  - `cavcode models license <id>` (alias `licence`).
 - **TUI** (plugin + RPC in the service, so progress survives closing the
   dialog and the apps can see it):
-  - `/download` opens a select dialog. Each row shows: name, size, context,
-    and a state (`installed`, `update`, `downloading 42 %`,
-    `recommended for this Mac`). Actions: Enter downloads or selects,
-    `d` deletes.
-  - Progress shows in the row and as a toast. On `ready` the provider
-    refreshes and the model appears in the upstream `/models` picker.
+  - `/download` opens a select dialog (`tui/catalog-options.ts` builds its
+    rows). Each row shows: name, size, context, "from Ollama", and a state
+    (`installed`, `default`, `update available`, `installing`, `retired: …`,
+    `needs a newer CavCode`, `recommended for small computers`). Groups:
+    Installed, Available, Needs a newer CavCode, Too large for this computer
+    (hidden), Also installed (from CavChat). Actions: Enter installs or
+    selects, ctrl+d removes, ctrl+l shows the licence.
+  - Progress shows in the footer (`↓ Qwen3 0.6B downloading 42%`, then
+    `converting`, …) and as toasts. When it is done the provider refreshes and
+    the model appears in the upstream `/models` picker.
 - **First run.** If no model is installed after sign-in, a dialog proposes the
   catalog's recommended tier for CavCode that fits RAM:
   - the `large` model if its `min_ram_gb` ≤ RAM, else `medium`, else `small`.
@@ -1028,36 +1103,43 @@ company's ticket desk, through its widget endpoint
 
 ```json
 {
-  "version": "0.6.0",
+  "version": "0.7.0",
   "commit": "<cavs-mesh commit>",
   "api": 1,
-  "signing_key": "<hub key id>",
+  "importer": 1,
+  "features": ["sources"],
   "hub": "https://cavchat-models.bitlakelab.com",
   "catalog_key": "cavchat/catalog.json",
+  "signing_key": "<hub key id>",
   "targets": {
-    "darwin-arm64": { "file": "cavs-mesh", "sha256": "…" },
-    "darwin-x64": { "file": "cavs-mesh", "sha256": "…" },
-    "linux-x64": { "file": "cavs-mesh", "sha256": "…" },
-    "linux-arm64": { "file": "cavs-mesh", "sha256": "…" },
-    "windows-x64": { "file": "cavs-mesh.exe", "sha256": "…" }
+    "darwin-arm64": { "file": "darwin-arm64/cavs-mesh", "sha256": "…", "size": 0 },
+    "darwin-x64": { "file": "darwin-x64/cavs-mesh", "sha256": "…", "size": 0 },
+    "linux-x64": { "file": "linux-x64/cavs-mesh", "sha256": "…", "size": 0 },
+    "linux-arm64": { "file": "linux-arm64/cavs-mesh", "sha256": "…", "size": 0 },
+    "windows-x64": { "file": "windows-x64/cavs-mesh.exe", "sha256": "…", "size": 0 }
   }
 }
 ```
 
 `bun cavcode/script/bump-mesh.ts <commit>`:
 
-- Reads `/Volumes/Data/cavcode-dist/mesh/<commit>/<target>/cavs-mesh[.exe]`.
-  That directory does not exist yet; the Mesh agent produces it.
-- Hashes each binary.
+- Reads `/Volumes/Data/cavcode-dist/mesh/<commit>/<target>/cavs-mesh[.exe]`
+  (the Mesh agent builds them there).
+- Hashes each binary, and checks it against the folder's `SHA256SUMS` when
+  there is one.
 - Runs `cavs-mesh --version` on the host target, and a short `serve` for its
-  API level.
+  API level, importer and features (with `CAVS_MESH_CATALOG=hub`, so it
+  reaches no network).
 - Rewrites `mesh.json`.
 
 The release reads only `mesh.json` and refuses mismatched hashes. `api` is the
-API level the pinned binary serves (MODELS.md §3) and the lowest CavCode uses:
-`bump-mesh` reads it from the ready line of a short `serve` on an empty folder
-(no `api` means 0). It keeps `hub`, `catalog_key` and `signing_key` as they
-are.
+API level the pinned binary serves (MODELS.md §3) and the lowest CavCode uses;
+`features` (SOURCES.md §6) are what CavCode requires of a runtime of that level
+before it uses it rather than replacing it when idle (§3.3); `importer` is the
+pinned binary's importer version. `bump-mesh` reads the three from the ready
+line of a short `serve` on an empty folder (no `api` means 0, no `features`
+none). It keeps `hub`, `catalog_key` and `signing_key` as they are: the hub is
+only for `--catalog hub` and `cavsdb` sources since catalog v5.
 
 ### 9.2 Build (`cavcode/script/release.ts <version>`, from this Mac)
 

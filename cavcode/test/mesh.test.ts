@@ -91,6 +91,8 @@ test("it starts with the flags of the contract, the same CavChat uses", () => {
   expect(flag(args, "--require")).toBe(`signed-by ${MeshConfig.signingKey}`)
   expect(flag(args, "--catalog-key")).toBe("cavchat/catalog.json")
   expect(flag(args, "--idle-exit")).toBe("900")
+  // No config.json catalog: the runtime reads our backend's, built in.
+  expect(args).not.toContain("--catalog")
 })
 
 test("ensure starts one runtime and every later call reuses it", async () => {
@@ -105,14 +107,13 @@ test("ensure starts one runtime and every later call reuses it", async () => {
 
 test("the catalog lists only CavCode's models; a pull, the cache file and removal", async () => {
   const catalog = await MeshClient.catalog()
-  expect(catalog.map((entry) => entry.id)).toEqual(["tiny-test", "huge-test"])
-  expect(MeshClient.offered(catalog).map((entry) => entry.id)).toEqual(["tiny-test"])
-  expect(MeshClient.recommended(catalog)?.id).toBe("tiny-test")
+  expect(catalog.map((entry) => entry.id)).toEqual(["tiny-test", "huge-test", "hf-test", "retired-test", "future-test"])
+  // Not offered: too large for this computer, retired, or needing a newer importer than the runtime's.
+  expect(MeshClient.offered(catalog, 1).map((entry) => entry.id)).toEqual(["tiny-test", "hf-test"])
+  expect(MeshClient.recommended(catalog, 1)?.id).toBe("tiny-test")
   const phases: string[] = []
   await MeshClient.pull("tiny-test", { onProgress: (progress) => phases.push(progress.phase) })
-  expect(phases[0]).toBe("resolving")
-  expect(phases).toContain("downloading")
-  expect(phases.at(-1)).toBe("ready")
+  expect([...new Set(phases)]).toEqual(["resolve", "download", "verify", "convert", "check", "cleanup"])
   expect(MeshClient.cached().models.map((model) => model.id)).toEqual(["tiny-test"])
   expect(MeshClient.cached().models[0]).toMatchObject({
     name: "Tiny Test",
@@ -194,7 +195,22 @@ test("a model only CavChat offers is in the same store: listed apart, and offere
 })
 
 test("an unknown model fails the pull with the runtime's message", async () => {
-  await expect(MeshClient.pull("nope")).rejects.toThrow("unknown model nope")
+  await expect(MeshClient.pull("nope")).rejects.toThrow("model nope is not in the catalog")
+})
+
+test("config.json in the runtime folder picks the catalog, as CavChat reads it", async () => {
+  await Mesh.stop()
+  fs.writeFileSync(Paths.runtimeConfig, JSON.stringify({ catalog: "hub", source: "http://127.0.0.1:8787" }))
+  expect(Mesh.catalog()).toBe("hub")
+  await Mesh.ensure()
+  const args = starts().at(-1)!
+  expect(flag(args, "--catalog")).toBe("hub")
+  expect(flag(args, "--source")).toBe("http://127.0.0.1:8787")
+  await Mesh.stop()
+  fs.writeFileSync(Paths.runtimeConfig, JSON.stringify({ catalog: "  " }))
+  expect(Mesh.catalog()).toBeUndefined()
+  fs.rmSync(Paths.runtimeConfig)
+  expect(Mesh.catalog()).toBeUndefined()
 })
 
 test("config.json in the runtime folder picks the hub; CAVCODE_HUB_URL still wins", async () => {

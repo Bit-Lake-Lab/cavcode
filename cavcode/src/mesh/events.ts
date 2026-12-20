@@ -32,6 +32,10 @@ export interface Handlers {
     readonly name: string
     readonly code?: string
     readonly message?: string
+    /** `MESH-E-NO-SPACE`'s bytes and `MESH-E-UNSUPPORTED`'s reason (SOURCES.md §10). */
+    readonly bytes_needed?: number
+    readonly bytes_free?: number
+    readonly reason?: string
   }) => void
   readonly connected?: (connected: boolean) => void
 }
@@ -97,7 +101,7 @@ async function dispatch(event: { event: string; data: string }, endpoint: Endpoi
       if (typeof data?.model !== "string") return
       const name = await nameOf(data.model, endpoint)
       if (name === undefined) return
-      if (event.event === "pull") handlers.pull?.({ ...data, name, phase: String(data.phase ?? "downloading") })
+      if (event.event === "pull") handlers.pull?.({ ...data, name, phase: String(data.phase ?? "download") })
       else if (event.event === "pull_done") handlers.pullDone?.({ ...data, name })
       else handlers.pullError?.({ ...data, name })
       return

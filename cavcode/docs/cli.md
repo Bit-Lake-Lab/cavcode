@@ -59,30 +59,31 @@ message).
 
 ## Commands
 
-| Command                                                                        | What it does                                                                                                                                                         |
-| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cavcode [<directory>]`                                                        | Start the interface (flags: `--continue`/`-c`, `--session`/`-s <id>`, `--prompt`/`-p <text>`, `--auto`)                                                              |
-| `cavcode run "<message>"`                                                      | Run one prompt without the interface (`--auto` approves permissions that are not denied; `--model`, `--agent`, `--continue`, `--session`, `--file`, `--format json`) |
-| `cavcode login [--no-browser]`                                                 | Sign in with your CavChat account. Prints a code and a link; `--no-browser` only prints them                                                                         |
-| `cavcode logout`                                                               | Sign out on this computer                                                                                                                                            |
-| `cavcode whoami`                                                               | Show the signed-in account                                                                                                                                           |
-| `cavcode models [--all] [--json]`                                              | List the models this computer can run (`--all`: also those that need more memory). A download in progress, started here or in CavChat, shows as `downloading 42%`    |
-| `cavcode models pull <id>`                                                     | Download a model (the first one becomes the default). A download of the same model already running, in CavChat for instance, is joined                               |
-| `cavcode models use <id>`                                                      | Make a downloaded model the default                                                                                                                                  |
-| `cavcode models rm <id> [-f]`                                                  | Delete a downloaded model (alias `remove`). It is removed from CavChat too, so it asks first; `--force`/`-f` skips the question (needed without a terminal)          |
-| `cavcode remote on [--direct \| --no-direct]`                                  | Let the CavChat apps of your account reach this computer; run in a project folder, it also offers that project to the apps. `--no-direct` keeps them on the relay    |
-| `cavcode remote on --local \| --no-local`                                      | Turn local sessions on or off ([Local sessions](#local-sessions)); remote access stays on                                                                            |
-| `cavcode remote off`                                                           | Turn remote access off and disconnect every device                                                                                                                   |
-| `cavcode remote status`                                                        | Show remote access, direct connections, local sessions, the key fingerprint and the connected devices with theirs and their path                                     |
-| `cavcode remote firewall [--public] [--remove]`                                | On Windows, let the apps on this network through Windows Firewall ([Windows Firewall](#windows-firewall)); elsewhere it does nothing                                 |
-| `cavcode issue`                                                                | Report a bug, a problem or an idea to Bit Lake Lab Support; asks first ([Reporting an issue](#reporting-an-issue))                                                   |
-| `cavcode upgrade [<version>]`                                                  | Install the latest (or that) release. Alias `update`                                                                                                                 |
-| `cavcode uninstall [--purge] [-f]`                                             | Remove CavCode, keeping sessions, settings and the account unless `--purge`; models always stay (CavChat shares them); `-f` skips the confirmation                   |
-| `cavcode debug paths`                                                          | Show the data, config, cache and state directories                                                                                                                   |
-| `cavcode mcp list \| add \| auth \| logout`                                    | MCP servers, as in opencode                                                                                                                                          |
-| `cavcode session list \| delete \| export \| import`                           | Sessions, as in opencode                                                                                                                                             |
-| `cavcode service start \| stop \| restart \| status`                           | The background server the interface and remote access use                                                                                                            |
-| `cavcode stats`, `cavcode mini`, `cavcode acp`, `cavcode serve`, `cavcode api` | As in opencode                                                                                                                                                       |
+| Command                                                                        | What it does                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cavcode [<directory>]`                                                        | Start the interface (flags: `--continue`/`-c`, `--session`/`-s <id>`, `--prompt`/`-p <text>`, `--auto`)                                                                                                                                                                      |
+| `cavcode run "<message>"`                                                      | Run one prompt without the interface (`--auto` approves permissions that are not denied; `--model`, `--agent`, `--continue`, `--session`, `--file`, `--format json`)                                                                                                         |
+| `cavcode login [--no-browser]`                                                 | Sign in with your CavChat account. Prints a code and a link; `--no-browser` only prints them                                                                                                                                                                                 |
+| `cavcode logout`                                                               | Sign out on this computer                                                                                                                                                                                                                                                    |
+| `cavcode whoami`                                                               | Show the signed-in account                                                                                                                                                                                                                                                   |
+| `cavcode models [--all] [--json]`                                              | List the models this computer can run, with where each comes from (`FROM`: Ollama, Hugging Face) (`--all`: also those that need more memory or a newer CavCode). An install in progress, started here or in CavChat, shows its step, as `downloading 42% · 220 MB of 523 MB` |
+| `cavcode models pull <id>`                                                     | Install a model (the first one becomes the default): download it from its publisher, check it and convert it for this computer. An install of the same model already running, in CavChat for instance, is joined; an install that stopped goes on from where it stopped      |
+| `cavcode models use <id>`                                                      | Make a downloaded model the default                                                                                                                                                                                                                                          |
+| `cavcode models rm <id> [-f]`                                                  | Delete a downloaded model (alias `remove`). It is removed from CavChat too, so it asks first; `--force`/`-f` skips the question (needed without a terminal)                                                                                                                  |
+| `cavcode models license <id>`                                                  | Show a model's licence as its publisher gives it, else its name and link (alias `licence`)                                                                                                                                                                                   |
+| `cavcode remote on [--direct \| --no-direct]`                                  | Let the CavChat apps of your account reach this computer; run in a project folder, it also offers that project to the apps. `--no-direct` keeps them on the relay                                                                                                            |
+| `cavcode remote on --local \| --no-local`                                      | Turn local sessions on or off ([Local sessions](#local-sessions)); remote access stays on                                                                                                                                                                                    |
+| `cavcode remote off`                                                           | Turn remote access off and disconnect every device                                                                                                                                                                                                                           |
+| `cavcode remote status`                                                        | Show remote access, direct connections, local sessions, the key fingerprint and the connected devices with theirs and their path                                                                                                                                             |
+| `cavcode remote firewall [--public] [--remove]`                                | On Windows, let the apps on this network through Windows Firewall ([Windows Firewall](#windows-firewall)); elsewhere it does nothing                                                                                                                                         |
+| `cavcode issue`                                                                | Report a bug, a problem or an idea to Bit Lake Lab Support; asks first ([Reporting an issue](#reporting-an-issue))                                                                                                                                                           |
+| `cavcode upgrade [<version>]`                                                  | Install the latest (or that) release. Alias `update`                                                                                                                                                                                                                         |
+| `cavcode uninstall [--purge] [-f]`                                             | Remove CavCode, keeping sessions, settings and the account unless `--purge`; models always stay (CavChat shares them); `-f` skips the confirmation                                                                                                                           |
+| `cavcode debug paths`                                                          | Show the data, config, cache and state directories                                                                                                                                                                                                                           |
+| `cavcode mcp list \| add \| auth \| logout`                                    | MCP servers, as in opencode                                                                                                                                                                                                                                                  |
+| `cavcode session list \| delete \| export \| import`                           | Sessions, as in opencode                                                                                                                                                                                                                                                     |
+| `cavcode service start \| stop \| restart \| status`                           | The background server the interface and remote access use                                                                                                                                                                                                                    |
+| `cavcode stats`, `cavcode mini`, `cavcode acp`, `cavcode serve`, `cavcode api` | As in opencode                                                                                                                                                                                                                                                               |
 
 `cavcode run`, `cavcode remote on` and the interface need a signed-in account
 (once; after that local work needs no network). `cavcode models` and
@@ -93,13 +94,13 @@ pair`, `cavcode machine`, `cavcode github`, `cavcode web`.
 
 ## In the interface
 
-| Slash command                             | What it does                                                       |
-| ----------------------------------------- | ------------------------------------------------------------------ |
-| `/download` (aliases `/catalog`, `/pull`) | Download, list and delete models (ctrl+d deletes, after asking)    |
-| `/models`                                 | Switch between downloaded models (opencode's)                      |
-| `/remote`                                 | Turn remote access on or off, see the devices and key fingerprints |
-| `/account` (aliases `/login`, `/logout`)  | Account menu: remote access, models, account page, help, sign out  |
-| `/issue [<title>]` (alias `/report`)      | Report an issue to Bit Lake Lab Support (also in `/account`)       |
+| Slash command                             | What it does                                                                             |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `/download` (aliases `/catalog`, `/pull`) | Install, list and delete models (ctrl+d deletes, after asking; ctrl+l shows the licence) |
+| `/models`                                 | Switch between downloaded models (opencode's)                                            |
+| `/remote`                                 | Turn remote access on or off, see the devices and key fingerprints                       |
+| `/account` (aliases `/login`, `/logout`)  | Account menu: remote access, models, account page, help, sign out                        |
+| `/issue [<title>]` (alias `/report`)      | Report an issue to Bit Lake Lab Support (also in `/account`)                             |
 
 `/connect`, `/usage` and `/pair` are not available. The home screen footer
 shows the account (`● name@example.com` or `○ not signed in`) and
@@ -162,6 +163,51 @@ bundled one when it is not running), `model` (the model in use, or `none`),
 `CavCode/<version> (<os> <arch>)`. Prompts, chats, code, file paths and project
 names are never sent; the log, only with `--log` or the switch, may name files
 under `~`.
+
+## Where models come from
+
+The list of models comes from CavChat's servers. The models themselves come
+from their publishers: installing one downloads it from
+[Ollama](https://ollama.com) or [Hugging Face](https://huggingface.co), checks
+that it is exactly the file the list names, and prepares it for this computer.
+
+- `cavcode models` says where each model comes from (`FROM`), and `/download`
+  says `from Ollama` or `from Hugging Face`.
+- An install shows its steps: `preparing`, `downloading` (with the bytes),
+  `verifying`, `converting`, `checking`, `cleaning up`. In the interface the
+  step shows in the footer (`↓ Qwen3 0.6B downloading 42%`).
+- An install that stops (the connection dropped, CavCode or the computer was
+  closed, Ctrl-C) keeps what it downloaded: `cavcode models pull <id>`, or
+  picking the model again in `/download`, goes on from there. When the model
+  runtime stops answering during an install, CavCode starts it again and goes
+  on by itself, up to three times.
+- `cavcode models license <id>` and ctrl+l in `/download` show the model's
+  licence as its publisher gives it. Most models on Hugging Face publish no
+  licence file; then the licence's name and link are shown.
+- A model that is no longer offered (retired) is not listed any more, unless it
+  is installed: then it keeps working, is marked
+  `retired: no longer offered, remove only`, and can be removed, but not
+  installed again or updated.
+- A model that needs a newer CavCode says so (`needs a newer CavCode`, listed
+  with `--all`); `cavcode upgrade` installs the newer one.
+- When the list cannot be refreshed (no connection), CavCode uses the last one
+  it received and says so: `The model list could not be refreshed, so this is
+the last one received.`
+
+When an install fails, CavCode says why and what to do:
+
+| What happened                                  | What CavCode says                                                                                                                             |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Not enough free space                          | `Not enough free space: installing it needs 3.0 GB free and 1.0 GB is free. Free 2.0 GB or more, then run cavcode models pull <id>.`          |
+| The publisher cannot be reached                | `Could not reach Ollama. Check the connection, then run cavcode models pull <id>: the download goes on from where it stopped.`                |
+| The publisher no longer has that version       | `Ollama no longer has this version of the model. It comes back once the catalog points at a new one.`                                         |
+| The download is not the file the list names    | `The download did not match the catalog, so it was deleted. Run cavcode models pull <id> to download it again.`                               |
+| The prepared model is not what the list names  | `The installed model did not match the catalog, so it was removed. Update CavCode (cavcode upgrade), then run …`                              |
+| The list could not be verified, or is older    | `The model list could not be verified, so nothing was installed. Try again later.` (or `… is older than the one this computer already has …`) |
+| A newer CavCode or CavChat installed the model | `A newer version of CavCode or CavChat installed this model. Update CavCode (cavcode upgrade) to use it.`                                     |
+| The model needs a newer CavCode                | `This model needs a newer version of CavCode. Update CavCode (cavcode upgrade), then run cavcode models pull <id>.`                           |
+| The model does not run on this computer        | `This model does not run on this computer: <why>.`                                                                                            |
+| The model is retired                           | `This model is no longer offered, so it cannot be installed. An installed copy can still be removed.`                                         |
 
 ## Models shared with CavChat
 
@@ -316,8 +362,13 @@ editing by hand:
 | `remote.local`   | `cavcode remote on --local/--no-local`; `false` turns local sessions off (default: on)                           |
 
 The shared models folder may hold a `config.json` written by hand or by a setup
-script: `{"source": "<url>"}` makes both CavCode and CavChat download models
-from that address instead of the default one.
+script, which both CavCode and CavChat read:
+
+- `{"catalog": "<url or path>"}`: the model list to use instead of CavChat's
+  (a signed catalog file, for testing); `"catalog": "hub"` uses the list of
+  the model hub below.
+- `{"source": "<url>"}`: the model hub that models listed as coming from it
+  are downloaded from, instead of the default one.
 
 opencode's configuration files (`opencode.json` in `~/.config/cavcode/` or in
 a project) still configure MCP servers, agents, permissions and formatters as

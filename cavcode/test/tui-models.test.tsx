@@ -1,0 +1,97 @@
+// The /download dialog (FORK.md §6, cavchat-cloud docs/SOURCES.md §9): its rows for catalog v5 entries (where a model
+// comes from, retired models, those that need a newer CavCode, too large ones), and the licence view, rendered
+// without a terminal.
+import "./lib/home"
+import { testRender } from "@opentui/solid"
+import { expect, test } from "bun:test"
+import type { CatalogModel } from "../src/mesh/types"
+import { catalogOptions, sizeLine, status } from "../src/tui/catalog-options"
+import { License } from "../src/tui/models"
+
+const entry = (id: string, more: Partial<CatalogModel> = {}): CatalogModel => ({
+  id,
+  name: id.toUpperCase(),
+  version: 1,
+  size_bytes: 523_000_000,
+  context_length: 32768,
+  min_ram_gb: 2,
+  products: ["chat", "code"],
+  publisher: "ollama",
+  importer_min: 1,
+  ...more,
+})
+const view = (installed: string[] = [], more = {}) => ({
+  installed: new Set(installed),
+  downloading: () => false,
+  ram: 16,
+  ...more,
+})
+
+test("a row says where the model comes from", () => {
+  expect(sizeLine(entry("a"))).toBe("523 MB · 32k context · from Ollama")
+  expect(sizeLine(entry("b", { publisher: "hf", capabilities: { vision: true } }))).toBe(
+    "523 MB · 32k context · images · from Hugging Face",
+  )
+  // Our own hub's models (and a hub's catalog) name no publisher.
+  expect(sizeLine(entry("c", { publisher: "cavsdb" }))).toBe("523 MB · 32k context")
+  expect(sizeLine(entry("d", { publisher: undefined, sources: [{ kind: "hf" }] }))).toContain("from Hugging Face")
+})
+
+test("the rows: installed, available, retired only while installed, newer CavCode, too large", () => {
+  const models = [
+    entry("installed"),
+    entry("update", { update_available: true }),
+    entry("available", { recommended: { code: "small" } }),
+    entry("retired", { retired: true }),
+    entry("retired-here", { retired: true }),
+    entry("future", { importer_min: 2 }),
+    entry("huge", { min_ram_gb: 512 }),
+  ]
+  const options = catalogOptions(
+    { models, importer: 1 },
+    view(["installed", "update", "retired-here"], { model: "installed" }),
+  )
+  const rows = Object.fromEntries(options.map((option) => [option.value.id, option]))
+  expect(Object.keys(rows)).toEqual(["installed", "update", "available", "retired-here", "future", "huge"])
+  expect(rows.installed).toMatchObject({
+    category: "Installed",
+    description: "523 MB · 32k context · from Ollama · default",
+  })
+  expect(rows.update!.description).toEndWith("update available")
+  expect(rows.available).toMatchObject({ category: "Available", disabled: false })
+  expect(rows.available!.description).toEndWith("recommended for small computers")
+  expect(rows["retired-here"]).toMatchObject({ category: "Installed" })
+  expect(rows["retired-here"]!.description).toEndWith("retired: no longer offered, remove only (ctrl+d)")
+  expect(rows.future).toMatchObject({ category: "Needs a newer CavCode", disabled: false })
+  expect(rows.future!.description).toEndWith("needs a newer CavCode (cavcode upgrade)")
+  expect(rows.huge).toMatchObject({ category: "Too large for this computer", disabled: true })
+  // An install in progress says so, whatever else is true.
+  expect(status(entry("available"), view([], { downloading: () => true }), 1)).toBe("installing")
+  // An update that needs a newer CavCode is not offered as one.
+  expect(status(entry("u", { update_available: true, importer_min: 3 }), view(["u"]), 1)).toBe(
+    "update needs a newer CavCode",
+  )
+})
+
+test("the licence view shows the publisher's text under the licence's name and link", async () => {
+  const theme = { text: { base: "#ffffff", muted: "#888888" } }
+  const app = await testRender(
+    () => (
+      <License
+        context={{ theme } as never}
+        name="Qwen3 0.6B"
+        named="Apache-2.0 · https://www.apache.org/licenses/LICENSE-2.0"
+        text={"Apache License\nVersion 2.0, January 2004"}
+      />
+    ),
+    { width: 80, height: 30 },
+  )
+  await app.renderOnce()
+  const frame = app.captureCharFrame()
+  expect(frame).toContain("Qwen3 0.6B: licence")
+  expect(frame).toContain("Apache-2.0 · https://www.apache.org/licenses/LICENSE-2.0")
+  expect(frame).toContain("Apache License")
+  expect(frame).toContain("Version 2.0, January 2004")
+  expect(frame).toContain("Esc closes")
+  app.renderer.destroy()
+})

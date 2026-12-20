@@ -1,8 +1,11 @@
 #!/usr/bin/env bun
-// A stand-in for `cavs-mesh serve` (contract §1, cavchat-cloud docs/MODELS.md §3) for tests: catalog, installed models,
-// pull with progress, delete, status, the events stream of API level 1 and a scripted chat completions stream with tool
-// calls. Run as a program it behaves like the real binary (`serve --state-file … --api-token …`, ready line, state file,
-// idle exit). `api: 0` behaves like a runtime from before the shared store: no events, no `api` or `streams`.
+// A stand-in for `cavs-mesh serve` (contract §1, cavchat-cloud docs/MODELS.md §3, docs/SOURCES.md) for tests: catalog,
+// installed models, pull with progress, licence, delete, status, the events stream of API level 1 and a scripted chat
+// completions stream with tool calls. Run as a program it behaves like the real binary (`serve --state-file …
+// --api-token …`, ready line, state file, idle exit). With the `sources` feature (the default) it serves catalog v5 and
+// the phases and errors of model sources; without it, like a runtime from before them (a hub's catalog, the phases
+// `resolving`, `downloading`, `verifying`, `ready`, no licence route). `api: 0` behaves like a runtime from before the
+// shared store: no events, no `api` or `streams`, no features.
 import fs from "fs"
 import path from "path"
 import pinned from "../../mesh.json"
@@ -31,12 +34,42 @@ export interface FakeMeshOptions {
   readonly pullStepMs?: number
   /** A file each chat request body is appended to, one JSON object per line. */
   readonly chatLog?: string
+  /** What the runtime does beyond its level (default `["sources"]` at API level 1 and above, none below). */
+  readonly features?: readonly string[]
+  /** The importer version (default 1). */
+  readonly importer?: number
+  /** The catalog could not be refreshed: served with `offline: true`. Changed with `POST /_fake/offline`. */
+  readonly offline?: boolean
+  /** Pulls that fail, by model: the error event's data (`code`, `message`, …). Changed with `POST /_fake/fail`. */
+  readonly failures?: Readonly<Record<string, Record<string, unknown>>>
 }
+
+/** A model's error event's data, as the real runtime sends it (SOURCES.md §10). */
+export type FakeFailure = { readonly code: string; readonly message?: string } & Record<string, unknown>
+
+const ollama = (repository: string, tag: string) => [
+  {
+    kind: "ollama",
+    registry: "https://registry.ollama.ai",
+    repository,
+    tag,
+    layers: { model: { digest: `sha256:${"a".repeat(64)}`, size: 3_000_000 } },
+  },
+]
+const hf = (repo: string, path: string) => [
+  { kind: "hf", repo, revision: "0".repeat(40), files: [{ path, role: "model", sha256: "b".repeat(64), size: 1 }] },
+]
 
 export const defaultCatalog = [
   {
     id: "tiny-test",
     ref: "tiny-test@v1#gguf-q4_k_m",
+    version: 1,
+    sources: ollama("library/tiny", "test"),
+    importer_min: 1,
+    license: "Apache-2.0",
+    license_url: "https://www.apache.org/licenses/LICENSE-2.0",
+    license_text: "Apache License\nVersion 2.0, January 2004\n",
     name: "Tiny Test",
     family: "qwen",
     kind: "chat",
@@ -51,6 +84,11 @@ export const defaultCatalog = [
   {
     id: "huge-test",
     ref: "huge-test@v1#gguf-q4_k_m",
+    version: 1,
+    sources: hf("example/huge-GGUF", "huge-Q4_K_M.gguf"),
+    importer_min: 1,
+    license: "MIT",
+    license_url: "https://opensource.org/license/mit",
     name: "Huge Test",
     family: "qwen",
     kind: "chat",
@@ -60,6 +98,57 @@ export const defaultCatalog = [
     capabilities: { text: true, tools: true, vision: false, audio: false, reasoning: true },
     min_ram_gb: 4096,
     recommended: { code: "large" },
+  },
+  {
+    id: "hf-test",
+    ref: "hf-test@v1#gguf-q4_k_m",
+    version: 1,
+    sources: hf("example/hf-test-GGUF", "hf-test-Q4_K_M.gguf"),
+    importer_min: 1,
+    // Like most Hugging Face repositories: a licence name and link, no licence file.
+    license: "Apache-2.0",
+    license_url: "https://www.apache.org/licenses/LICENSE-2.0",
+    name: "HF Test",
+    family: "qwen",
+    kind: "chat",
+    products: ["chat", "code"],
+    size_bytes: 4_000_000,
+    download_bytes: 4_000_000,
+    context_length: 32768,
+    capabilities: { text: true, tools: true, vision: false, audio: false, reasoning: false },
+    min_ram_gb: 1,
+  },
+  {
+    id: "retired-test",
+    ref: "retired-test@v1#gguf-q4_k_m",
+    version: 2,
+    retired: true,
+    sources: ollama("library/retired", "test"),
+    importer_min: 1,
+    name: "Retired Test",
+    family: "qwen",
+    kind: "chat",
+    products: ["chat", "code"],
+    size_bytes: 1_500_000,
+    context_length: 32768,
+    capabilities: { text: true, tools: true, vision: false, audio: false, reasoning: false },
+    min_ram_gb: 1,
+  },
+  {
+    id: "future-test",
+    ref: "future-test@v1#gguf-q4_k_m",
+    version: 1,
+    sources: ollama("library/future", "test"),
+    // Converted by an importer newer than this runtime's.
+    importer_min: 99,
+    name: "Future Test",
+    family: "qwen",
+    kind: "chat",
+    products: ["chat", "code"],
+    size_bytes: 1_200_000,
+    context_length: 32768,
+    capabilities: { text: true, tools: true, vision: false, audio: false, reasoning: false },
+    min_ram_gb: 1,
   },
   {
     id: "chat-only-test",
@@ -140,6 +229,15 @@ export function startFakeMesh(options: FakeMeshOptions = {}) {
   const token = options.token ?? "test-token"
   const api = options.api ?? 1
   const version = options.version ?? pinned.version
+  const features = options.features ?? (api >= 1 ? ["sources"] : [])
+  const sources = features.includes("sources")
+  const importer = options.importer ?? 1
+  let offline = options.offline ?? false
+  const failures = new Map<string, Record<string, unknown>>(Object.entries(options.failures ?? {}))
+  /** Pulls whose stream breaks once at half the download, without `done` or `error` (POST /_fake/interrupt). */
+  const interrupts = new Set<string>()
+  /** What each pull has downloaded so far: a pull resumed goes on from there. */
+  const fetched = new Map<string, number>()
   const catalog = (options.catalog ?? defaultCatalog) as any[]
   const installed = new Set(options.installed ?? [])
   const requests: { method: string; path: string; body?: any }[] = []
@@ -162,6 +260,7 @@ export function startFakeMesh(options: FakeMeshOptions = {}) {
   const status = () => ({
     version,
     ...(api >= 1 ? { api } : {}),
+    ...(sources ? { importer, features, catalog: "https://cavchat-api.bitlakelab.com/v1/models/catalog" } : {}),
     loaded_model: null,
     resident: [],
     loading: null,
@@ -194,17 +293,76 @@ export function startFakeMesh(options: FakeMeshOptions = {}) {
         busy = body?.busy === true
         return Response.json(status())
       }
+      if (url.pathname === "/_fake/fail") {
+        if (body?.error) failures.set(body.model, body.error)
+        else failures.delete(body?.model)
+        return Response.json({ ok: true })
+      }
+      if (url.pathname === "/_fake/interrupt") {
+        interrupts.add(body?.model)
+        return Response.json({ ok: true })
+      }
+      if (url.pathname === "/_fake/offline") {
+        offline = body?.offline === true
+        return Response.json({ ok: true })
+      }
       if (request.headers.get("authorization") !== `Bearer ${token}`)
         return Response.json({ error: { code: "unauthorized", message: "bad token" } }, { status: 401 })
-      if (url.pathname === "/v1/catalog")
+      if (url.pathname === "/v1/catalog") {
+        // The licence text is the publisher's, served by its own route.
+        const shown = (entry: any) => {
+          const { license_text: _text, ...rest } = entry
+          return rest
+        }
+        if (!sources)
+          return Response.json({
+            models: catalog.map((entry) => {
+              const {
+                version: _version,
+                sources: _sources,
+                importer_min: _min,
+                retired: _retired,
+                ...rest
+              } = shown(entry)
+              return {
+                ...rest,
+                installed: installed.has(entry.id),
+                installed_version: installed.has(entry.id) ? "v1" : null,
+                update_available: false,
+              }
+            }),
+            offline,
+          })
         return Response.json({
-          models: catalog.map((entry) => ({
-            ...entry,
-            installed: installed.has(entry.id),
-            installed_version: installed.has(entry.id) ? "v1" : null,
-            update_available: false,
-          })),
+          version: 5,
+          serial: 1,
+          signing_key: pinned.signing_key,
+          importer_latest: importer,
+          models: catalog.map((entry) => {
+            const { ref: _ref, ...rest } = shown(entry)
+            return {
+              ...rest,
+              installed: installed.has(entry.id),
+              installed_version: installed.has(entry.id) ? 1 : null,
+              update_available: installed.has(entry.id) && entry.version !== 1,
+              retired: entry.retired ?? false,
+              publisher: entry.sources?.[0]?.kind ?? "cavsdb",
+            }
+          }),
+          offline,
+          importer,
         })
+      }
+      if (/^\/v1\/models\/[^/]+\/license$/.test(url.pathname) && request.method === "GET") {
+        const id = decodeURIComponent(url.pathname.split("/")[3]!)
+        const notFound = (code: string, message: string) =>
+          Response.json({ error: { code, message, type: "invalid_request_error" } }, { status: 404 })
+        if (!sources) return notFound("not_found", url.pathname)
+        const entry = catalog.find((item) => item.id === id)
+        if (!entry) return notFound("model_not_found", `model ${id} is not in the catalog`)
+        if (!entry.license_text) return notFound("license_not_found", `${id} has no licence file`)
+        return new Response(entry.license_text, { headers: { "content-type": "text/plain; charset=utf-8" } })
+      }
       if (url.pathname === "/v1/models") return Response.json({ object: "list", data: installedModels() })
       if (url.pathname === "/v1/status") return Response.json(status())
       if (url.pathname === "/v1/events" && api >= 1) {
@@ -244,30 +402,86 @@ export function startFakeMesh(options: FakeMeshOptions = {}) {
                 controller.enqueue(frame(event, data))
               } catch {}
             }
-            if (!entry) {
-              send("error", { code: "unknown_model", message: `unknown model ${body?.model}` })
-              return controller.close()
+            const fail = (data: Record<string, unknown>) => {
+              send("error", data)
+              broadcast("pull_error", { model: body?.model, ...data })
+              try {
+                controller.close()
+              } catch {}
             }
+            if (!entry)
+              return fail(
+                sources
+                  ? { code: "model_not_found", message: `model ${body?.model} is not in the catalog` }
+                  : { code: "unknown_model", message: `unknown model ${body?.model}` },
+              )
+            if (sources && entry.retired && !installed.has(entry.id))
+              return fail({
+                code: "model_retired",
+                message: `${entry.id} is retired: it can be removed, not installed`,
+              })
+            if (sources && (entry.importer_min ?? 1) > importer)
+              return fail({
+                code: "MESH-E-ENGINE-TOO-OLD",
+                message: `${entry.id} needs importer ${entry.importer_min}, this runtime has ${importer}`,
+              })
             streams++
-            const total = entry.size_bytes as number
+            const total = (entry.download_bytes ?? entry.size_bytes) as number
             const progress = (phase: string, done: number) => {
               const value = { model: entry.id, phase, bytes_done: done, bytes_total: total }
               pulls.set(entry.id, value)
               send("progress", { phase, bytes_done: done, bytes_total: total })
               broadcast("pull", value)
             }
-            progress("resolving", 0)
-            for (const share of [0.25, 0.5, 1]) {
-              await Bun.sleep(step)
-              progress("downloading", Math.round(total * share))
+            const end = () => {
+              pulls.delete(entry.id)
+              streams--
             }
-            progress("verifying", total)
-            installed.add(entry.id)
-            progress("ready", total)
-            pulls.delete(entry.id)
-            streams--
-            send("done", { model: entry.id, version: "v1" })
-            broadcast("pull_done", { model: entry.id, version: "v1" })
+            const failure = failures.get(entry.id)
+            progress(sources ? "resolve" : "resolving", 0)
+            // The space is checked before a byte moves.
+            if (failure?.code === "MESH-E-NO-SPACE") {
+              end()
+              return fail(failure)
+            }
+            // A pull resumed goes on from what it downloaded.
+            const from = fetched.get(entry.id) ?? 0
+            for (const share of [0.25, 0.5, 1]) {
+              const done = Math.round(total * share)
+              if (done <= from) continue
+              await Bun.sleep(step)
+              progress(sources ? "download" : "downloading", done)
+              fetched.set(entry.id, done)
+              if (share === 0.5 && interrupts.delete(entry.id)) {
+                // The stream breaks, as when the runtime stops: no `done`, no `error`.
+                end()
+                try {
+                  controller.close()
+                } catch {}
+                return
+              }
+              if (share === 0.5 && failure) {
+                end()
+                return fail(failure)
+              }
+            }
+            progress(sources ? "verify" : "verifying", total)
+            if (sources) {
+              progress("convert", 0)
+              await Bun.sleep(step)
+              progress("convert", total)
+              installed.add(entry.id)
+              progress("check", total)
+              progress("cleanup", total)
+            } else {
+              installed.add(entry.id)
+              progress("ready", total)
+            }
+            fetched.delete(entry.id)
+            end()
+            const done = { model: entry.id, version: sources ? 1 : "v1" }
+            send("done", done)
+            broadcast("pull_done", done)
             changed()
             try {
               controller.close()
@@ -278,6 +492,8 @@ export function startFakeMesh(options: FakeMeshOptions = {}) {
       }
       if (url.pathname.startsWith("/v1/models/") && request.method === "DELETE") {
         const id = decodeURIComponent(url.pathname.slice("/v1/models/".length))
+        // Its downloads go too: the next pull starts over.
+        fetched.delete(id)
         if (installed.delete(id)) changed()
         return new Response(null, { status: 204 })
       }
@@ -324,6 +540,8 @@ export function startFakeMesh(options: FakeMeshOptions = {}) {
     token,
     api,
     version,
+    features,
+    importer,
     requests,
     installed,
     subscribers: () => subscribers.size,
@@ -351,13 +569,25 @@ if (import.meta.main) {
   // The pinned version, so CavCode treats it as the runtime it ships with (FAKE_MESH_VERSION tests another one).
   const version = process.env.FAKE_MESH_VERSION ?? pinned.version
   const api = Number(process.env.FAKE_MESH_API ?? "1")
+  // FAKE_MESH_FEATURES: the features, comma-separated ("" for none, a runtime from before model sources).
+  const features =
+    process.env.FAKE_MESH_FEATURES === undefined ? undefined : process.env.FAKE_MESH_FEATURES.split(",").filter(Boolean)
   try {
     const state = JSON.parse(fs.readFileSync(stateFile, "utf8"))
     const live = await fetch(`${state.url}/health`)
       .then((response) => response.ok)
       .catch(() => false)
     if (live) {
-      console.log(JSON.stringify({ event: "ready", url: state.url, version: state.version, api: state.api }))
+      console.log(
+        JSON.stringify({
+          event: "ready",
+          url: state.url,
+          version: state.version,
+          api: state.api,
+          importer: state.importer,
+          features: state.features,
+        }),
+      )
       process.exit(0)
     }
   } catch {}
@@ -376,8 +606,17 @@ if (import.meta.main) {
         ? outsideChat(process.env.FAKE_MESH_OUTSIDE)
         : undefined,
     chatLog: process.env.FAKE_MESH_CHAT_LOG,
+    features,
+    offline: process.env.FAKE_MESH_OFFLINE === "1",
+    // FAKE_MESH_FAIL: the pulls that fail, as JSON `{"<model>": {"code", "message", …}}`.
+    failures: process.env.FAKE_MESH_FAIL ? JSON.parse(process.env.FAKE_MESH_FAIL) : undefined,
   })
-  const ready = { url: mesh.url, version, ...(api >= 1 ? { api } : {}) }
+  const ready = {
+    url: mesh.url,
+    version,
+    ...(api >= 1 ? { api } : {}),
+    ...(mesh.features.length ? { importer: mesh.importer, features: mesh.features } : {}),
+  }
   fs.mkdirSync(path.dirname(stateFile), { recursive: true })
   fs.writeFileSync(`${stateFile}.tmp`, JSON.stringify({ pid: process.pid, token: mesh.token, ...ready }))
   fs.renameSync(`${stateFile}.tmp`, stateFile)

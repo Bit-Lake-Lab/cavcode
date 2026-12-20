@@ -1,37 +1,45 @@
-// `cavcode models`: list, pull, rm, use (FORK.md §6). The models are shared with CavChat (cavchat-cloud
-// docs/MODELS.md): a download started there shows as downloading here, `rm` removes a model from both, and the models
-// CavChat installed for chat are listed too ("Also installed (from CavChat)"): usable when they call tools.
+// `cavcode models`: list, pull, rm, use, license (FORK.md §6). The list comes from our backend's catalog through the
+// runtime; installing a model downloads it from its publisher (Ollama, Hugging Face) and the runtime converts it for
+// this computer (cavchat-cloud docs/SOURCES.md). The models are shared with CavChat (docs/MODELS.md): a download
+// started there shows as downloading here, `rm` removes a model from both, and the models CavChat installed for chat
+// are listed too ("Also installed (from CavChat)"): usable when they call tools.
 import { confirm, isCancel } from "@clack/prompts"
 import { MeshClient } from "../mesh/client"
-import type { CatalogModel, PullProgress, Status } from "../mesh/types"
+import { type CatalogModel, MeshError, type PullProgress, type Status } from "../mesh/types"
 import { Settings } from "../settings"
 import { line, style, table } from "./output"
 
 type Pulls = NonNullable<Status["pulls"]>
 
-function describe(entry: CatalogModel, installed: Set<string>, ram: number, pulls: Pulls) {
-  if (installed.has(entry.id))
-    return entry.update_available ? style.yellow("update available") : style.green("installed")
+function describe(entry: CatalogModel, installed: Set<string>, ram: number, pulls: Pulls, importer?: number) {
   const pull = pulls.find((item) => item.model === entry.id)
-  if (pull) {
-    const share = pull.bytes_total ? ` ${Math.floor(((pull.bytes_done ?? 0) / pull.bytes_total) * 100)}%` : ""
-    return style.cyan(`downloading${share}`)
+  if (pull) return style.cyan(MeshClient.describeProgress(pull as PullProgress))
+  if (installed.has(entry.id)) {
+    if (entry.retired) return style.yellow("retired: no longer offered, remove only")
+    if (entry.update_available)
+      return MeshClient.needsNewer(entry, importer)
+        ? style.dim("update needs a newer CavCode")
+        : style.yellow("update available")
+    return style.green("installed")
   }
+  if (MeshClient.needsNewer(entry, importer)) return style.dim(`needs a newer CavCode (${MeshClient.updateCommand})`)
   if (entry.min_ram_gb && entry.min_ram_gb > ram + 0.5) return style.dim(`needs ${entry.min_ram_gb} GB of memory`)
   const tier = MeshClient.tier(entry)
   return tier ? `recommended (${tier})` : ""
 }
 
 export async function list(input: { readonly json: boolean; readonly all: boolean }) {
-  const catalog = await MeshClient.catalog()
+  const info = await MeshClient.catalogInfo()
+  const catalog = info.models.filter(MeshClient.forCode)
   const sync = await MeshClient.sync()
   const pulls = (await MeshClient.status().catch(() => undefined))?.pulls ?? []
   const installed = new Set(sync.models.filter((model) => !model.chat).map((model) => model.id))
   const also = MeshClient.fromCavchat(sync)
+  const known = new Map(MeshClient.knownEntries(sync).map((entry) => [entry.id, entry]))
   const ram = MeshClient.ramGb()
-  const entries = input.all
-    ? catalog
-    : catalog.filter((entry) => installed.has(entry.id) || MeshClient.offered([entry]).length)
+  const entries = MeshClient.listed(catalog, installed).filter(
+    (entry) => input.all || installed.has(entry.id) || MeshClient.offered([entry], info.importer).length,
+  )
   const settings = Settings.read()
   if (input.json) {
     line(
@@ -41,6 +49,8 @@ export async function list(input: { readonly json: boolean; readonly all: boolea
             ...entry,
             installed: installed.has(entry.id),
             default: settings.model === entry.id,
+            ...(MeshClient.publisher(entry) ? { from: MeshClient.publisher(entry) } : {}),
+            ...(MeshClient.needsNewer(entry, info.importer) ? { needs_update: true } : {}),
           })),
           ...also.map((model) => ({
             id: model.id,
@@ -52,6 +62,7 @@ export async function list(input: { readonly json: boolean; readonly all: boolea
             from_cavchat: true,
             usable: model.usable,
             note: model.usable ? MeshClient.chatNote : MeshClient.otherNote,
+            ...(MeshClient.publisher(known.get(model.id)) ? { from: MeshClient.publisher(known.get(model.id)) } : {}),
           })),
         ],
         null,
@@ -61,14 +72,15 @@ export async function list(input: { readonly json: boolean; readonly all: boolea
     return
   }
   const context = (tokens: number | undefined) => (tokens ? `${Math.round(tokens / 1024)}k` : "")
-  const header = ["", "ID", "NAME", "SIZE", "CONTEXT", "STATUS"].map(style.bold)
+  const header = ["", "ID", "NAME", "SIZE", "CONTEXT", "FROM", "STATUS"].map(style.bold)
   const ours = entries.map((entry) => [
     settings.model === entry.id ? style.green("*") : " ",
     entry.id,
     entry.name ?? entry.id,
     MeshClient.formatBytes(entry.size_bytes),
     context(entry.context_length),
-    describe(entry, installed, ram, pulls),
+    MeshClient.publisher(entry) ?? "",
+    describe(entry, installed, ram, pulls, info.importer),
   ])
   const theirs = also.map((model) => [
     settings.model === model.id ? style.green("*") : " ",
@@ -76,6 +88,7 @@ export async function list(input: { readonly json: boolean; readonly all: boolea
     model.name,
     MeshClient.formatBytes(model.size),
     context(model.context),
+    MeshClient.publisher(known.get(model.id)) ?? "",
     model.usable ? style.yellow(MeshClient.chatNote) : style.dim(MeshClient.otherNote),
   ])
   if (!entries.length) line("No models are available for this computer yet.")
@@ -86,43 +99,90 @@ export async function list(input: { readonly json: boolean; readonly all: boolea
         ? { [ours.length + 1]: `${ours.length ? "\n" : ""}${style.bold("Also installed (from CavChat)")}` }
         : {},
     )
+  if (info.offline) line(`\n${style.yellow(MeshClient.offlineNote)}`)
   if (!installed.size) {
-    const pick = MeshClient.recommended(catalog)
+    const pick = MeshClient.recommended(catalog, info.importer)
     if (pick) line(`\nDownload a model made for coding with: cavcode models pull ${pick.id}`)
   } else if (!settings.model) line("\nChoose the default with: cavcode models use <id>")
 }
 
-function bar(progress: PullProgress) {
-  const total = progress.bytes_total ?? 0
-  const done = progress.bytes_done ?? 0
-  if (!total) return progress.phase
+/** One line of progress: the phase in CavCode's words, a bar and the bytes while it counts them. */
+export function bar(progress: PullProgress) {
+  const label = MeshClient.phaseLabel(progress.phase)
+  const share = MeshClient.percent(progress)
+  if (share === undefined) return label
   const width = 30
-  const ratio = Math.min(1, done / total)
-  const filled = Math.round(ratio * width)
-  return `${progress.phase.padEnd(11)} [${"#".repeat(filled)}${" ".repeat(width - filled)}] ${(ratio * 100).toFixed(0).padStart(3)}%  ${MeshClient.formatBytes(done)} / ${MeshClient.formatBytes(total)}`
+  const filled = Math.round((share / 100) * width)
+  const bytes =
+    label === "downloading"
+      ? `  ${MeshClient.formatBytes(progress.bytes_done) || "0 B"} / ${MeshClient.formatBytes(progress.bytes_total)}`
+      : ""
+  return `${label.padEnd(12)} [${"#".repeat(filled)}${" ".repeat(width - filled)}] ${String(share).padStart(3)}%${bytes}`
 }
 
 export async function pull(input: { readonly id: string }) {
-  const catalog = await MeshClient.catalog()
-  const entry = catalog.find((item) => item.id === input.id)
+  const info = await MeshClient.catalogInfo()
+  const entry = info.models.filter(MeshClient.forCode).find((item) => item.id === input.id)
   if (!entry) throw new Error(`Unknown model ${input.id}. See the list with: cavcode models`)
+  if (entry.retired)
+    throw new Error(
+      entry.installed
+        ? `${entry.name ?? entry.id} is retired: it is no longer offered or updated. It keeps working until you remove it with: cavcode models rm ${entry.id}`
+        : MeshClient.explain(new MeshError("model_retired", `${entry.id} is retired`), entry),
+    )
+  if (MeshClient.needsNewer(entry, info.importer))
+    throw new Error(MeshClient.explain(new MeshError("MESH-E-ENGINE-TOO-OLD", "importer too old"), entry))
+  if (info.offline) line(style.yellow(MeshClient.offlineNote))
+  const from = MeshClient.publisher(entry)
+  const size = entry.download_bytes ?? entry.size_bytes
+  const verb = !entry.installed ? "Installing" : entry.update_available ? "Updating" : "Checking"
   line(
-    `Downloading ${entry.name ?? entry.id}${entry.size_bytes ? ` (${MeshClient.formatBytes(entry.size_bytes)})` : ""}`,
+    `${verb} ${entry.name ?? entry.id}${size ? ` (${MeshClient.formatBytes(size)})` : ""}${from ? ` from ${from}` : ""}`,
   )
   const tty = process.stderr.isTTY
   let last = ""
-  await MeshClient.pull(entry.id, {
-    onProgress: (progress) => {
-      const text = bar(progress)
-      if (tty) process.stderr.write(`\r\x1b[2K${text}`)
-      else if (progress.phase !== last) process.stderr.write(`${progress.phase}\n`)
-      last = progress.phase
-    },
-  })
+  try {
+    await MeshClient.pull(entry.id, {
+      onProgress: (progress) => {
+        const label = MeshClient.phaseLabel(progress.phase)
+        if (tty) process.stderr.write(`\r\x1b[2K${bar(progress)}`)
+        else if (label !== last) process.stderr.write(`${label}\n`)
+        last = label
+      },
+      onResume: (attempt) => {
+        process.stderr.write(
+          `${tty ? "\r\x1b[2K" : ""}The model runtime stopped answering; going on from where it stopped (${attempt})\n`,
+        )
+        last = ""
+      },
+    })
+  } catch (error) {
+    if (tty) process.stderr.write("\r\x1b[2K")
+    throw new Error(MeshClient.explain(error, entry))
+  }
   if (tty) process.stderr.write("\r\x1b[2K")
   const settings = Settings.read()
   if (!settings.model) Settings.update((current) => ({ ...current, model: entry.id }))
   line(`${style.green("Ready:")} ${entry.id}${settings.model ? "" : " (now the default model)"}`)
+}
+
+/** The licence of a model, as its publisher gives it; the catalog's licence name and link when there is no text. */
+export async function license(input: { readonly id: string }) {
+  const entries = await MeshClient.fullCatalog()
+  const entry = entries.find((item) => item.id === input.id)
+  if (!entry) throw new Error(`Unknown model ${input.id}. See the list with: cavcode models`)
+  const text = await MeshClient.license(entry.id).catch((error) => {
+    if (error instanceof MeshError && error.code === "model_not_found") return undefined
+    throw error
+  })
+  const named = [entry.license, entry.license_url].filter(Boolean).join(" · ")
+  if (text?.trim()) {
+    if (named) line(style.dim(`${entry.name ?? entry.id} · ${named}\n`))
+    line(text.trimEnd())
+    return
+  }
+  if (!named) throw new Error(`No licence is published for ${entry.name ?? entry.id}.`)
+  line(`${entry.name ?? entry.id}: ${named}`)
 }
 
 export async function remove(input: { readonly id: string; readonly force: boolean }) {

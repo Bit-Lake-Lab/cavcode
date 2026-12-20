@@ -1,5 +1,30 @@
 # CavCode releases
 
+## Unreleased
+
+- Models come from their publishers: the model list is CavChat's catalog, and
+  installing a model downloads it from Ollama or Hugging Face, checks it and
+  prepares it for this computer. `cavcode models` has a `FROM` column, and
+  `/download` says "from Ollama" or "from Hugging Face".
+- Installs show their steps (`preparing`, `downloading` with the bytes,
+  `verifying`, `converting`, `checking`, `cleaning up`) in `cavcode models
+pull`, `cavcode models` and the interface's footer.
+- An install that stops keeps what it downloaded: pulling the model again goes
+  on from there, and when the model runtime stops answering during an install
+  CavCode starts it again and goes on by itself.
+- `cavcode models license <id>` and ctrl+l in `/download` show a model's
+  licence, or its name and link when the publisher has no licence file.
+- A failed install says why in plain words and what to do: how much space to
+  free, to check the connection, to update CavCode, and so on.
+- Retired models stay usable while installed and can be removed, but are no
+  longer offered; models that need a newer CavCode say so. When the model list
+  cannot be refreshed, CavCode says it is using the last one it received.
+- The runtime folder's `config.json` can name another catalog
+  (`{"catalog": "<url or path>"}`, or `"hub"`), as CavChat reads it.
+- A model runtime from before these changes is replaced by CavCode's own once
+  it is idle.
+- cavs-mesh 118005f (catalog v5, installs from publishers).
+
 ## 0.2.5
 
 - Windows: `cavcode remote firewall` lets the CavChat apps on your network

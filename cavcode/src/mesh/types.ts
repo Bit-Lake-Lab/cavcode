@@ -5,6 +5,13 @@ export interface Endpoint {
   readonly pid?: number
   /** The runtime's API level (cavchat-cloud docs/MODELS.md §3); a runtime that reports none is level 0. */
   readonly api?: number
+  /**
+   * What the runtime does beyond its level (SOURCES.md §6): `sources` (catalog v5, models installed from their
+   * publishers). A runtime that reports none has none.
+   */
+  readonly features?: readonly string[]
+  /** The version of the importer the runtime converts models with (`cavchat.importer`). */
+  readonly importer?: number
 }
 
 export interface Capabilities {
@@ -29,25 +36,57 @@ export interface Sampling {
   readonly min_p?: number
 }
 
-/** An entry of the hub's catalog as the runtime serves it (`GET /v1/catalog`). */
+/** Who publishes a catalog v5 model's files (SOURCES.md §3): Ollama's registry, Hugging Face, or a CAVS DB hub. */
+export type Publisher = "ollama" | "hf" | "cavsdb" | (string & {})
+
+/**
+ * An entry of the catalog as the runtime serves it (`GET /v1/catalog`): a hub's (v4, with `ref`) or our backend's
+ * (v5, SOURCES.md §4, with `version` and `sources`).
+ */
 export interface CatalogModel {
   readonly id: string
   readonly ref?: string
+  /** Catalog v5: the model's version in the catalog. */
+  readonly version?: number
   readonly name?: string
   readonly family?: string
   readonly kind?: "chat" | "speech_to_text" | "text_to_speech" | (string & {})
   readonly products?: readonly Product[]
   readonly description?: string
   readonly license?: string
+  readonly license_url?: string
+  /** The model's size once installed. */
   readonly size_bytes?: number
+  /** Catalog v5: what an install downloads (more than `size_bytes` when the model is converted on the computer). */
+  readonly download_bytes?: number
   readonly context_length?: number
   readonly capabilities?: Capabilities
   readonly min_ram_gb?: number
   readonly recommended?: Recommended | Partial<Record<Product, Recommended | null>> | null
   readonly sampling?: Sampling
   readonly installed?: boolean
-  readonly installed_version?: string | null
+  /** The version installed: an integer for catalog v5, `vN` for a hub's catalog. */
+  readonly installed_version?: number | string | null
   readonly update_available?: boolean
+  /** Catalog v5: no longer offered. An installed copy keeps working and can be removed; it cannot be installed. */
+  readonly retired?: boolean
+  /** Catalog v5: where the files come from, as the runtime reads the entry's first source. */
+  readonly publisher?: Publisher
+  /** Catalog v5: the oldest importer whose conversion this version accepts (a runtime with an older one cannot). */
+  readonly importer_min?: number
+  readonly sources?: readonly { readonly kind?: Publisher }[]
+}
+
+/** `GET /v1/catalog`: the entries, and what the runtime says about the catalog it serves. */
+export interface Catalog {
+  readonly models: readonly CatalogModel[]
+  /** 5 for our backend's catalog; a hub's catalog says 1 to 4. */
+  readonly version?: number
+  readonly serial?: number
+  /** The catalog could not be fetched or verified: this is the last one the runtime received. */
+  readonly offline?: boolean
+  /** The runtime's importer (catalog v5). */
+  readonly importer?: number
 }
 
 /** An installed model (`GET /v1/models`); the runtime copies `name` and `size_bytes` from the catalog. */
@@ -71,12 +110,29 @@ export interface Status {
   readonly device?: string
   readonly streams?: number
   readonly pulls?: readonly { model?: string; phase?: string; bytes_done?: number; bytes_total?: number }[]
+  readonly importer?: number
+  readonly features?: readonly string[]
+  /** The catalog the runtime reads (a URL or a path, or `hub`). */
+  readonly catalog?: string
 }
 
+/**
+ * A pull's phase. A runtime with model sources says `resolve`, `download`, `verify`, `convert`, `check`, `cleanup`
+ * (SOURCES.md §5); older ones `resolving`, `downloading`, `verifying`, `ready`.
+ */
 export interface PullProgress {
-  readonly phase: "resolving" | "downloading" | "verifying" | "ready" | string
+  readonly phase: string
   readonly bytes_done?: number
   readonly bytes_total?: number
+}
+
+/** What a runtime's error says beyond its code and message (SOURCES.md §10). */
+export interface ErrorDetails {
+  /** `MESH-E-NO-SPACE`: the free space the install needs, and what is free. */
+  readonly bytes_needed?: number
+  readonly bytes_free?: number
+  /** `MESH-E-UNSUPPORTED`: why the engine refuses the model. */
+  readonly reason?: string
 }
 
 export class MeshError extends Error {
@@ -84,6 +140,7 @@ export class MeshError extends Error {
     readonly code: string,
     message: string,
     readonly status?: number,
+    readonly details: ErrorDetails = {},
   ) {
     super(message)
     this.name = "MeshError"
