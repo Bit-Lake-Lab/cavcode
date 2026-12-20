@@ -1,43 +1,43 @@
-// /download: the model catalog, downloads with their progress under the prompt, and the first-run model pick
-// (FORK.md §6). Models are only ever downloaded through the runtime from the model hub. The runtime and its models are
-// shared with CavChat: a download started there shows here, removing a model removes it there too, and the models
-// CavChat installed for chat are listed ("Also installed (from CavChat)"), usable when they call tools.
+// /download: the model catalog, installs with their progress under the prompt, and the first-run model pick
+// (FORK.md §6). The catalog comes from our backend through the runtime; an install downloads the model from its
+// publisher (Ollama, Hugging Face) and the runtime converts it for this computer (cavchat-cloud docs/SOURCES.md). The
+// runtime and its models are shared with CavChat: a download started there shows here, removing a model removes it
+// there too, and the models CavChat installed for chat are listed ("Also installed (from CavChat)"), usable when they
+// call tools.
 import { Plugin } from "@opencode/plugin/tui"
 import { For, Show } from "solid-js"
 import { MeshClient } from "../mesh/client"
-import type { CatalogModel } from "../mesh/types"
+import { type CatalogModel, MeshError } from "../mesh/types"
 import { Settings } from "../settings"
+import { catalogOptions, sizeLine } from "./catalog-options"
 import {
+  againInDownload,
   downloading,
   downloads,
   follow,
   installed,
   onDownloadElsewhere,
-  percent,
   refreshInstalled,
   refreshSettings,
   settings,
   startDownload,
 } from "./state"
 
-function sizeLine(entry: CatalogModel) {
-  return [
-    MeshClient.formatBytes(entry.size_bytes),
-    entry.context_length ? `${Math.round(entry.context_length / 1024)}k context` : "",
-    entry.capabilities?.vision ? "images" : "",
-  ]
-    .filter(Boolean)
-    .join(" · ")
-}
-
 function download(context: Plugin.Context, entry: CatalogModel) {
   const name = entry.name ?? entry.id
+  const size = entry.download_bytes ?? entry.size_bytes
+  const from = MeshClient.publisher(entry)
   context.ui.toast.show({
-    message: `Downloading ${name}${entry.size_bytes ? ` (${MeshClient.formatBytes(entry.size_bytes)})` : ""}`,
+    message: `${entry.installed ? "Updating" : "Installing"} ${name}${size ? ` (${MeshClient.formatBytes(size)})` : ""}${from ? ` from ${from}` : ""}`,
   })
   startDownload(entry.id, name, (error) => {
     if (error) {
-      context.ui.toast.show({ variant: "error", title: `${name} was not downloaded`, message: error.message })
+      context.ui.toast.show({
+        variant: "error",
+        title: `${name} was not installed`,
+        message: MeshClient.explain(error, entry, againInDownload),
+        duration: 15_000,
+      })
       return
     }
     context.ui.toast.show({
@@ -50,67 +50,98 @@ function download(context: Plugin.Context, entry: CatalogModel) {
 
 async function loadCatalog(context: Plugin.Context) {
   try {
-    const catalog = await MeshClient.catalog()
+    const info = await MeshClient.catalogInfo()
     await MeshClient.sync().catch(() => undefined)
     refreshInstalled()
-    return catalog
+    return { ...info, models: info.models.filter(MeshClient.forCode) }
   } catch (error) {
     context.ui.toast.show({
       variant: "error",
       title: "The model catalog is not available",
-      message: error instanceof Error ? error.message : String(error),
+      message: MeshClient.explain(error),
     })
     return undefined
   }
 }
 
+/**
+ * The licence of a model in a scrollable dialog: its publisher's text, else (most Hugging Face repositories publish no
+ * licence file) the catalog's licence name and link.
+ */
+async function showLicense(context: Plugin.Context, entry: CatalogModel) {
+  const name = entry.name ?? entry.id
+  let text: string | undefined
+  try {
+    text = await MeshClient.license(entry.id)
+  } catch (error) {
+    if (!(error instanceof MeshError && error.code === "model_not_found")) {
+      context.ui.toast.show({ variant: "error", title: `${name}: licence`, message: MeshClient.explain(error) })
+      return
+    }
+  }
+  const named = [entry.license, entry.license_url].filter(Boolean).join(" · ")
+  if (!text?.trim() && !named) {
+    context.ui.toast.show({ variant: "warning", message: `No licence is published for ${name}.` })
+    return
+  }
+  context.ui.dialog.clear()
+  context.ui.dialog.show(() => <License context={context} name={name} named={named} text={text?.trimEnd()} />)
+  context.ui.dialog.set({ size: "large" })
+}
+
+export function License(props: { context: Plugin.Context; name: string; named: string; text?: string }) {
+  const theme = props.context.theme
+  return (
+    <box flexDirection="column" gap={1} paddingLeft={2} paddingRight={2} paddingBottom={1}>
+      <text fg={theme.text.base}>{`${props.name}: licence`}</text>
+      <Show when={props.named}>
+        <text fg={theme.text.muted}>{props.named}</text>
+      </Show>
+      <Show when={props.text}>
+        <scrollbox height={20} focused scrollbarOptions={{ visible: true }}>
+          <text fg={theme.text.base} wrapMode="word">
+            {props.text}
+          </text>
+        </scrollbox>
+      </Show>
+      <text fg={theme.text.muted}>Esc closes</text>
+    </box>
+  )
+}
+
 async function showCatalog(context: Plugin.Context) {
   context.ui.toast.show({ message: "Loading the model catalog…", duration: 1500 })
-  const catalog = await loadCatalog(context)
-  if (!catalog) return
+  const info = await loadCatalog(context)
+  if (!info) return
+  if (info.offline) context.ui.toast.show({ variant: "warning", message: MeshClient.offlineNote, duration: 6000 })
   const have = new Set(installed())
-  const ram = MeshClient.ramGb()
-  const fits = new Set(MeshClient.offered(catalog).map((entry) => entry.id))
-  const options = catalog.map((entry) => {
-    const isInstalled = have.has(entry.id)
-    const status = isInstalled
-      ? settings().model === entry.id
-        ? "default"
-        : entry.update_available
-          ? "update available"
-          : "installed"
-      : downloading(entry.id)
-        ? "downloading"
-        : fits.has(entry.id)
-          ? MeshClient.tier(entry)
-            ? `recommended for ${MeshClient.tier(entry)} computers`
-            : ""
-          : `needs ${entry.min_ram_gb} GB of memory (this computer has ${Math.round(ram)} GB)`
-    return {
-      title: entry.name ?? entry.id,
-      value: entry,
-      description: [sizeLine(entry), status].filter(Boolean).join(" · "),
-      category: isInstalled ? "Installed" : fits.has(entry.id) ? "Available" : "Too large for this computer",
-      disabled: !isInstalled && !fits.has(entry.id),
-    }
+  const options = catalogOptions(info, {
+    installed: have,
+    model: settings().model,
+    downloading,
+    ram: MeshClient.ramGb(),
   })
   // CavChat's models: the dialog hides disabled options, so the ones CavCode cannot use stay enabled and say why.
   const cache = MeshClient.cached()
   const also = MeshClient.fromCavchat(cache)
-  const alsoOptions = also.map((model) => ({
-    title: model.name,
-    value: (MeshClient.findInstalled(cache, model.id)?.entry ?? { id: model.id, name: model.name }) as CatalogModel,
-    description: [
-      MeshClient.formatBytes(model.size),
-      model.usable && settings().model === model.id ? "default" : "",
-      model.usable ? MeshClient.chatNote : MeshClient.otherNote,
-    ]
-      .filter(Boolean)
-      .join(" · "),
-    category: "Also installed (from CavChat)",
-  }))
+  const alsoOptions = also.map((model) => {
+    const entry = MeshClient.findInstalled(cache, model.id)?.entry
+    return {
+      title: model.name,
+      value: (entry ?? { id: model.id, name: model.name }) as CatalogModel,
+      description: [
+        MeshClient.formatBytes(model.size),
+        MeshClient.fromLabel(entry),
+        model.usable && settings().model === model.id ? "default" : "",
+        model.usable ? MeshClient.chatNote : MeshClient.otherNote,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      category: "Also installed (from CavChat)",
+    }
+  })
   const picked = await context.ui.dialog.select<CatalogModel>({
-    title: "Models",
+    title: info.offline ? "Models (the last list received)" : "Models",
     placeholder: "Search models",
     options: [...options, ...alsoOptions],
     current: [...options, ...alsoOptions].find((option) => option.value.id === settings().model)?.value,
@@ -119,6 +150,11 @@ async function showCatalog(context: Plugin.Context) {
         bind: "ctrl+d",
         title: "remove",
         onTrigger: (entry) => void removeModel(context, entry),
+      },
+      {
+        bind: "ctrl+l",
+        title: "licence",
+        onTrigger: (entry) => void showLicense(context, entry),
       },
     ],
   })
@@ -131,12 +167,31 @@ async function showCatalog(context: Plugin.Context) {
     })
     return
   }
-  if (have.has(picked.id) && !picked.update_available) {
+  const name = picked.name ?? picked.id
+  const newer = MeshClient.needsNewer(picked, info.importer)
+  // An installed model is chosen; an update is installed, unless the model is retired or needs a newer CavCode.
+  if (have.has(picked.id) && (!picked.update_available || picked.retired || newer)) {
     Settings.update((current) => ({ ...current, model: picked.id }))
     refreshSettings()
     context.ui.toast.show({
-      variant: "success",
-      message: `${picked.name ?? picked.id} is the default model${theirs ? ` (${MeshClient.chatNote})` : ""}`,
+      variant: picked.retired ? "warning" : "success",
+      message: picked.retired
+        ? `${name} is the default model. It is retired: no longer offered or updated, and it keeps working until you remove it (ctrl+d in /download).`
+        : `${name} is the default model${theirs ? ` (${MeshClient.chatNote})` : ""}`,
+    })
+    return
+  }
+  if (picked.retired) {
+    context.ui.toast.show({
+      variant: "warning",
+      message: MeshClient.explain(new MeshError("model_retired", ""), picked),
+    })
+    return
+  }
+  if (newer) {
+    context.ui.toast.show({
+      variant: "warning",
+      message: MeshClient.explain(new MeshError("MESH-E-ENGINE-TOO-OLD", ""), picked, againInDownload),
     })
     return
   }
@@ -167,23 +222,23 @@ async function removeModel(context: Plugin.Context, entry: CatalogModel) {
 /** After sign-in, with no model installed: offer the one that fits this computer best. */
 async function firstRun(context: Plugin.Context) {
   if (installed().length || downloads().length) return
-  const catalog = await loadCatalog(context)
-  if (!catalog || installed().length) return
-  const pick = MeshClient.recommended(catalog)
+  const info = await loadCatalog(context)
+  if (!info || installed().length) return
+  const pick = MeshClient.recommended(info.models, info.importer)
   const options = [
     ...(pick
       ? [
           {
-            title: `Download ${pick.name ?? pick.id}`,
+            title: `Install ${pick.name ?? pick.id}`,
             value: "pick",
             description: `${sizeLine(pick)} · recommended for this computer`,
           },
         ]
       : []),
     { title: "Choose another model", value: "choose" },
-    { title: "Later", value: "later", description: "Download one any time with /download" },
+    { title: "Later", value: "later", description: "Install one any time with /download" },
   ]
-  const choice = await context.ui.dialog.select({ title: "Download a model to start", options })
+  const choice = await context.ui.dialog.select({ title: "Install a model to start", options })
   if (choice === "pick" && pick) download(context, pick)
   if (choice === "choose") void showCatalog(context)
 }
@@ -195,9 +250,9 @@ function Progress(props: { context: Plugin.Context }) {
       {(item) => (
         <box flexShrink={0} onMouseUp={() => props.context.keymap.dispatch("cavcode.download")}>
           <text fg={item.error ? theme.text.feedback.error.base : theme.text.muted} wrapMode="none">
-            ↓ {item.name}
-            <Show when={percent(item.progress) !== undefined} fallback={` ${item.progress?.phase ?? ""}`}>
-              {` ${percent(item.progress)}%`}
+            {`↓ ${item.name} ${item.resuming ? "resuming…" : MeshClient.phaseLabel(item.progress?.phase)}`}
+            <Show when={!item.resuming && MeshClient.percent(item.progress) !== undefined}>
+              {` ${MeshClient.percent(item.progress)}%`}
             </Show>
           </text>
         </box>
@@ -247,7 +302,7 @@ export default Plugin.define({
           commands: [
             {
               id: "cavcode.download",
-              title: "Download models",
+              title: "Install models",
               group: "CavCode",
               slash: { name: "download", aliases: ["catalog", "pull"] },
               palette: true,

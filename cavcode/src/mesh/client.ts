@@ -1,14 +1,19 @@
-// The runtime's model routes (contract §1, cavchat-cloud docs/MODELS.md §3): catalog, installed models, pull with
-// progress, delete, status. The runtime is shared with CavChat, whose catalog also has models made for chat: CavCode
-// offers the models whose `products` has `code`, and lists CavChat's installed ones apart, so both apps show the same
-// store. Those that can call tools can be used, with a note; the others cannot.
+// The runtime's model routes (contract §1, cavchat-cloud docs/MODELS.md §3, docs/SOURCES.md): catalog, installed
+// models, pull with progress, licence, delete, status. The catalog comes from our backend; a model's files come from
+// its publisher (Ollama, Hugging Face), and the runtime turns them into the shared store. The runtime is shared with
+// CavChat, whose catalog also has models made for chat: CavCode offers the models whose `products` has `code`, and
+// lists CavChat's installed ones apart, so both apps show the same store. Those that can call tools can be used, with
+// a note; the others cannot.
 import os from "os"
 import { Paths } from "../paths"
 import { readJson, writeJson } from "../util/json-file"
+import { sleep } from "../util/sleep"
 import { ensure } from "./ensure"
 import {
+  type Catalog,
   type CatalogModel,
   type Endpoint,
+  type ErrorDetails,
   type InstalledModel,
   MeshError,
   type PullProgress,
@@ -16,6 +21,14 @@ import {
   type Sampling,
   type Status,
 } from "./types"
+
+/** Knobs the tests turn down. */
+export const Tuning = {
+  /** How many times a pull whose stream broke (the runtime stopped, the connection dropped) is resumed. */
+  resumeAttempts: 3,
+  /** The wait before the first resume; each next one waits as many times longer. */
+  resumeDelayMs: 1_000,
+}
 
 /** A model CavCode offers: one the catalog gives to CavCode. Entries without `products` (older catalogs) are all ours. */
 export function forCode(entry: { readonly products?: readonly string[] }) {
@@ -25,6 +38,36 @@ export function forCode(entry: { readonly products?: readonly string[] }) {
 /** True when CavChat lists the model too, so removing it in CavCode removes it there as well. */
 export function sharedWithChat(entry: { readonly products?: readonly string[] } | undefined) {
   return Array.isArray(entry?.products) && entry.products.includes("chat")
+}
+
+/** The publisher a catalog v5 entry's files come from, as people know it: "Ollama", "Hugging Face"; else undefined. */
+export function publisher(entry: Pick<CatalogModel, "publisher" | "sources"> | undefined) {
+  const kind = entry?.publisher ?? entry?.sources?.[0]?.kind
+  if (kind === "ollama") return "Ollama"
+  if (kind === "hf") return "Hugging Face"
+  return undefined
+}
+
+/** "from Ollama", "from Hugging Face", or "" for our own hub's models. */
+export function fromLabel(entry: Pick<CatalogModel, "publisher" | "sources"> | undefined) {
+  const name = publisher(entry)
+  return name ? `from ${name}` : ""
+}
+
+/** Said with the list and before an install when the runtime could not refresh the catalog (`offline`). */
+export const offlineNote = "The model list could not be refreshed, so this is the last one received."
+
+/** True when the runtime's importer is older than the entry needs: only a newer CavCode can install it. */
+export function needsNewer(entry: Pick<CatalogModel, "importer_min">, importer: number | undefined) {
+  return typeof entry.importer_min === "number" && typeof importer === "number" && entry.importer_min > importer
+}
+
+/**
+ * The entries to list: a retired model only while it is installed (it can be removed, not installed), every other
+ * one. `installed` is the set of installed ids; without it, the entries' own `installed`.
+ */
+export function listed(entries: readonly CatalogModel[], installed?: ReadonlySet<string>) {
+  return entries.filter((entry) => !entry.retired || (installed ? installed.has(entry.id) : entry.installed === true))
 }
 
 /** What removing a model means, for the confirmation (MODELS.md §4). */
@@ -43,6 +86,19 @@ export function tier(entry: CatalogModel): Recommended | undefined {
   return value.code ?? undefined
 }
 
+/** The fields of SOURCES.md §10 an error carries (`MESH-E-NO-SPACE`'s bytes, `MESH-E-UNSUPPORTED`'s reason). */
+function details(...sources: unknown[]): ErrorDetails {
+  const out: { bytes_needed?: number; bytes_free?: number; reason?: string } = {}
+  for (const source of sources) {
+    if (!source || typeof source !== "object") continue
+    const value = source as Record<string, unknown>
+    if (typeof value.bytes_needed === "number") out.bytes_needed ??= value.bytes_needed
+    if (typeof value.bytes_free === "number") out.bytes_free ??= value.bytes_free
+    if (typeof value.reason === "string" && value.reason) out.reason ??= value.reason
+  }
+  return out
+}
+
 async function call(endpoint: Endpoint, route: string, init: RequestInit = {}) {
   const response = await fetch(`${endpoint.url}${route}`, {
     ...init,
@@ -52,6 +108,7 @@ async function call(endpoint: Endpoint, route: string, init: RequestInit = {}) {
   const text = await response.text().catch(() => "")
   let code = `http_${response.status}`
   let message = text || response.statusText
+  let extra: ErrorDetails = {}
   try {
     const body = JSON.parse(text) as {
       error?: { code?: string; message?: string } | string
@@ -61,15 +118,21 @@ async function call(endpoint: Endpoint, route: string, init: RequestInit = {}) {
     const error = typeof body.error === "object" ? body.error : body
     code = error.code ?? code
     message = error.message ?? (typeof body.error === "string" ? body.error : message)
+    extra = details(error, body)
   } catch {}
-  throw new MeshError(code, message, response.status)
+  throw new MeshError(code, message, response.status, extra)
+}
+
+/** The catalog as the runtime serves it: every entry, CavChat's own included, and whether it is the last one kept. */
+export async function catalogInfo(endpoint?: Endpoint): Promise<Catalog> {
+  const response = await call(endpoint ?? (await ensure()), "/v1/catalog")
+  const body = (await response.json()) as Partial<Catalog>
+  return { ...body, models: Array.isArray(body.models) ? body.models : [] }
 }
 
 /** Every catalog entry, CavChat's own included. */
 export async function fullCatalog(endpoint?: Endpoint): Promise<CatalogModel[]> {
-  const response = await call(endpoint ?? (await ensure()), "/v1/catalog")
-  const body = (await response.json()) as { models?: CatalogModel[] }
-  return body.models ?? []
+  return [...(await catalogInfo(endpoint)).models]
 }
 
 /** The catalog entries CavCode offers. */
@@ -93,31 +156,215 @@ export async function status(endpoint?: Endpoint) {
   return (await response.json()) as Status
 }
 
-/** Downloads a model, reporting progress. A pull already running for the model is joined. */
+/**
+ * The licence text of a catalog v5 model, as its publisher gives it (`GET /v1/models/{id}/license`). Undefined when
+ * there is none, or the runtime is from before model sources and has no such route.
+ */
+export async function license(id: string, endpoint?: Endpoint) {
+  try {
+    const response = await call(endpoint ?? (await ensure()), `/v1/models/${encodeURIComponent(id)}/license`)
+    return await response.text()
+  } catch (error) {
+    if (
+      error instanceof MeshError &&
+      error.code !== "model_not_found" &&
+      (error.status === 404 || error.status === 405)
+    )
+      return undefined
+    throw error
+  }
+}
+
+/**
+ * The stream of a pull broke before it said how it ended: the runtime stopped, or the connection dropped (fetch's own
+ * failures). An answer of the runtime is a MeshError, and only `pull_interrupted` of those is a break.
+ */
+function broken(error: unknown) {
+  if (error instanceof MeshError) return error.code === "pull_interrupted"
+  return !(error instanceof Error && error.name === "AbortError")
+}
+
+/**
+ * Installs a model, reporting progress: the runtime downloads it from its publisher, checks it and converts it
+ * (SOURCES.md §5). A pull already running for the model is joined. A pull whose stream breaks (the runtime stopped) is
+ * resumed: the runtime is started again if needed and goes on from what it already has on disk.
+ */
 export async function pull(
   id: string,
-  options: { readonly onProgress?: (progress: PullProgress) => void; readonly signal?: AbortSignal } = {},
+  options: {
+    readonly onProgress?: (progress: PullProgress) => void
+    readonly signal?: AbortSignal
+    /** Called before each resume, with its number (1, 2, …). */
+    readonly onResume?: (attempt: number) => void
+  } = {},
 ) {
-  const endpoint = await ensure()
-  const response = await call(endpoint, "/v1/models/pull", {
-    method: "POST",
-    headers: { "content-type": "application/json", accept: "text/event-stream" },
-    body: JSON.stringify({ model: id }),
-    signal: options.signal,
-  })
-  for await (const event of sse(response)) {
-    const data = parse(event.data)
-    if (event.event === "progress") options.onProgress?.(data as PullProgress)
-    if (event.event === "error") {
-      const error = data as { code?: string; message?: string }
-      throw new MeshError(error.code ?? "pull_failed", error.message ?? `Could not download ${id}`)
-    }
-    if (event.event === "done") {
-      await sync(endpoint).catch(() => undefined)
-      return
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const endpoint = await ensure()
+      const response = await call(endpoint, "/v1/models/pull", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "text/event-stream" },
+        body: JSON.stringify({ model: id }),
+        signal: options.signal,
+      })
+      for await (const event of sse(response)) {
+        const data = parse(event.data) as Record<string, unknown>
+        if (event.event === "progress") options.onProgress?.(data as unknown as PullProgress)
+        if (event.event === "error")
+          throw new MeshError(
+            typeof data.code === "string" ? data.code : "pull_failed",
+            typeof data.message === "string" ? data.message : `Could not install ${id}`,
+            undefined,
+            details(data),
+          )
+        if (event.event === "done") {
+          await sync(endpoint).catch(() => undefined)
+          return
+        }
+      }
+      throw new MeshError("pull_interrupted", `The download of ${id} stopped before it finished`)
+    } catch (error) {
+      if (options.signal?.aborted || !broken(error) || attempt >= Tuning.resumeAttempts) throw error
+      options.onResume?.(attempt + 1)
+      await sleep(Tuning.resumeDelayMs * (attempt + 1), options.signal)
+      if (options.signal?.aborted) throw error
     }
   }
-  throw new MeshError("pull_interrupted", `The download of ${id} stopped before it finished`)
+}
+
+/** The phases of a pull, in CavCode's words, from either runtime's names (types.ts PullProgress). */
+const phaseNames: Record<string, string> = {
+  resolve: "preparing",
+  resolving: "preparing",
+  download: "downloading",
+  downloading: "downloading",
+  fetch: "downloading",
+  verify: "verifying",
+  verifying: "verifying",
+  convert: "converting",
+  converting: "converting",
+  check: "checking",
+  checking: "checking",
+  cleanup: "cleaning up",
+  // A runtime from before model sources: its last step laid the model out.
+  ready: "unpacking",
+  materialize: "unpacking",
+}
+
+/** A pull's phase as CavCode shows it: "downloading", "converting", … */
+export function phaseLabel(phase: string | undefined) {
+  if (!phase) return "preparing"
+  return phaseNames[phase.toLowerCase()] ?? phase.toLowerCase().replaceAll("_", " ")
+}
+
+/** The share done of a phase that counts bytes, 0–100; undefined for the others. */
+export function percent(progress: PullProgress | undefined) {
+  if (!progress?.bytes_total || phaseLabel(progress.phase) === "preparing") return undefined
+  return Math.min(100, Math.floor(((progress.bytes_done ?? 0) / progress.bytes_total) * 100))
+}
+
+/** "downloading 42% · 220 MB of 523 MB", "converting", … */
+export function describeProgress(progress: PullProgress | undefined) {
+  const label = phaseLabel(progress?.phase)
+  const share = percent(progress)
+  if (share === undefined) return label
+  if (label !== "downloading") return `${label} ${share}%`
+  return `${label} ${share}% · ${formatBytes(progress!.bytes_done) || "0 B"} of ${formatBytes(progress!.bytes_total)}`
+}
+
+/** The error codes of SOURCES.md §10. */
+export const Codes = [
+  "MESH-E-NO-SPACE",
+  "MESH-E-DIGEST",
+  "MESH-E-CONVERT-MISMATCH",
+  "MESH-E-SOURCE-UNREACHABLE",
+  "MESH-E-SOURCE-GONE",
+  "MESH-E-CATALOG-SIGNATURE",
+  "MESH-E-CATALOG-ROLLBACK",
+  "MESH-E-FORMAT-NEWER",
+  "MESH-E-ENGINE-TOO-OLD",
+  "MESH-E-UNSUPPORTED",
+] as const
+
+/** The §10 code of an error: its own, else the one its message names ("MESH-E-NO-SPACE: needs …"), else its code. */
+export function codeOf(error: unknown) {
+  const code = error instanceof MeshError ? error.code : undefined
+  if (code && (Codes as readonly string[]).includes(code)) return code
+  const message = error instanceof Error ? error.message : String(error ?? "")
+  return Codes.find((item) => message.includes(item)) ?? code
+}
+
+/** Whether installing again goes on from where the failed install stopped (what it downloaded stays). */
+export function resumable(error: unknown) {
+  const code = codeOf(error)
+  return (
+    code === "MESH-E-SOURCE-UNREACHABLE" ||
+    code === "source_unreachable" ||
+    code === "pull_interrupted" ||
+    code === "cancelled" ||
+    code === "MESH-E-NO-SPACE" ||
+    broken(error)
+  )
+}
+
+/** What CavCode says to update itself. */
+export const updateCommand = "cavcode upgrade"
+
+/**
+ * A failed install in plain words, with what to do (SOURCES.md §10). `again` is how to try again, as a phrase that
+ * follows "then": the CLI's "run cavcode models pull <id>" (the default), or the interface's words.
+ */
+export function explain(
+  error: unknown,
+  entry?: Pick<CatalogModel, "id" | "name" | "publisher" | "sources">,
+  again = entry ? `run cavcode models pull ${entry.id}` : "try again",
+) {
+  const from = publisher(entry)
+  const extra = error instanceof MeshError ? error.details : {}
+  const message = error instanceof Error ? error.message : String(error)
+  const Again = again.charAt(0).toUpperCase() + again.slice(1)
+  switch (codeOf(error)) {
+    case "MESH-E-NO-SPACE": {
+      const needed = extra.bytes_needed
+      const free = extra.bytes_free
+      if (needed !== undefined && free !== undefined && needed > free)
+        return `Not enough free space: installing it needs ${formatBytes(needed)} free and ${formatBytes(free) || "0 B"} is free. Free ${formatBytes(needed - free)} or more, then ${again}.`
+      return `Not enough free space on this computer to install it. Free some space, then ${again}.`
+    }
+    case "MESH-E-SOURCE-UNREACHABLE":
+    case "source_unreachable":
+      return `Could not reach ${from ?? "the model's publisher"}. Check the connection, then ${again}: the download goes on from where it stopped.`
+    case "MESH-E-SOURCE-GONE":
+      return `${from ?? "The model's publisher"} no longer has this version of the model. It comes back once the catalog points at a new one.`
+    case "MESH-E-DIGEST":
+    case "integrity_error":
+      return `The download did not match the catalog, so it was deleted. ${Again} to download it again.`
+    case "MESH-E-CONVERT-MISMATCH":
+      return `The installed model did not match the catalog, so it was removed. Update CavCode (${updateCommand}), then ${again}.`
+    case "MESH-E-CATALOG-SIGNATURE":
+      return "The model list could not be verified, so nothing was installed. Try again later."
+    case "MESH-E-CATALOG-ROLLBACK":
+      return "The model list received is older than the one this computer already has, so it was not used. Try again later."
+    case "MESH-E-FORMAT-NEWER":
+      return `A newer version of CavCode or CavChat installed this model. Update CavCode (${updateCommand}) to use it.`
+    case "MESH-E-ENGINE-TOO-OLD":
+      return `This model needs a newer version of CavCode. Update CavCode (${updateCommand}), then ${again}.`
+    case "MESH-E-UNSUPPORTED": {
+      const reason = (extra.reason ?? message.split("MESH-E-UNSUPPORTED:")[1] ?? "").trim()
+      return `This model does not run on this computer${reason ? `: ${reason}` : ""}.`
+    }
+    case "model_retired":
+      return "This model is no longer offered, so it cannot be installed. An installed copy can still be removed."
+    case "model_not_found":
+    case "unknown_model":
+      return "The catalog no longer has this model. See the models with: cavcode models"
+    case "cancelled":
+      return `The install was stopped. ${Again} to go on from where it stopped.`
+    case "pull_interrupted":
+      return `The install stopped before it finished. ${Again} to go on from where it stopped.`
+    default:
+      return message
+  }
 }
 
 function parse(data: string): unknown {
@@ -326,18 +573,23 @@ export async function applyInstalled(models: readonly InstalledModel[], endpoint
 
 export const ramGb = () => os.totalmem() / 1024 ** 3
 
-/** The catalog entries this computer can run: those that need more memory than it has are not offered. */
-export function offered(entries: readonly CatalogModel[]) {
+/**
+ * The catalog entries this computer can install: not those that need more memory than it has, nor retired ones, nor
+ * those that need a newer importer than the runtime's (`importer`, when known).
+ */
+export function offered(entries: readonly CatalogModel[], importer?: number) {
   const ram = ramGb()
-  return entries.filter((entry) => !entry.min_ram_gb || entry.min_ram_gb <= ram + 0.5)
+  return entries.filter(
+    (entry) => (!entry.min_ram_gb || entry.min_ram_gb <= ram + 0.5) && !entry.retired && !needsNewer(entry, importer),
+  )
 }
 
 /**
  * The first-run pick: the largest recommended entry this computer has the memory for (the catalog may leave any tier
  * out), else the smallest entry that fits. Undefined when nothing fits.
  */
-export function recommended(entries: readonly CatalogModel[]) {
-  const fits = offered(entries)
+export function recommended(entries: readonly CatalogModel[], importer?: number) {
+  const fits = offered(entries, importer)
   const size = (entry: CatalogModel) => entry.size_bytes ?? (entry.min_ram_gb ?? 0) * 1e9
   const picks = fits.filter((entry) => tier(entry)).sort((a, b) => size(b) - size(a))
   if (picks[0]) return picks[0]

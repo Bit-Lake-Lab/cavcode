@@ -11,6 +11,7 @@ export const Handlers = Runtime.handlers(Ours, {
     pull: () => import("./handlers/models-pull"),
     rm: () => import("./handlers/models-rm"),
     use: () => import("./handlers/models-use"),
+    license: () => import("./handlers/models-license"),
   },
   remote: {
     $: () => import("./handlers/remote-status"),

@@ -17,7 +17,10 @@ export const Models = Spec.make("models", {
   params: listParams(),
   commands: [
     Spec.make("list", { description: "List the models", params: listParams() }),
-    Spec.make("pull", { description: "Download a model", params: { id: modelID() } }),
+    Spec.make("pull", {
+      description: "Install a model, or go on with an install that stopped (it resumes where it stopped)",
+      params: { id: modelID() },
+    }),
     Spec.make("rm", {
       description: "Delete a downloaded model (CavChat shares the models, so it is gone there too)",
       aliases: ["remove"],
@@ -31,6 +34,11 @@ export const Models = Spec.make("models", {
       },
     }),
     Spec.make("use", { description: "Make a downloaded model the default", params: { id: modelID() } }),
+    Spec.make("license", {
+      description: "Show a model's licence, as its publisher gives it",
+      aliases: ["licence"],
+      params: { id: modelID() },
+    }),
   ],
 })
 
