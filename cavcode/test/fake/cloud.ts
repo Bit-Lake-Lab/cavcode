@@ -1,7 +1,8 @@
 // A stand-in for the CavChat account API (device link, sessions, remote relay) and Firebase Authentication, for tests.
 // The relay lists its features (cavchat-cloud docs/DIRECT.md §2.1), takes path reports when it lists `path-report`
-// (ignoring one for a channel that is no longer open), and like the real one closes a host socket with 4400 on a
-// message it does not know.
+// (ignoring one for a channel that is no longer open), like the real one closes a host socket with 4400 on a message
+// it does not know, and pings every socket every 25 s (cavchat-cloud docs/CAVCODE.md §4), so a host whose traffic is
+// all on a direct path still hears from it.
 import type { ServerWebSocket } from "bun"
 
 type Socket = ServerWebSocket<{ kind: "host" | "client"; hostID?: string; channel?: string; session: string }>
@@ -22,6 +23,15 @@ export interface FakeCloudOptions {
   /** The relay's features in `registered` and `opened` (default `["path-report"]`); `[]` acts as an old relay. */
   readonly features?: readonly string[]
   readonly irohRelays?: readonly string[]
+  /** How often the relay pings its sockets (default 25 s, like the real one). */
+  readonly pingInterval?: number
+}
+
+/** A device as POST /v1/sessions names it; the relay names it in `open` for that session's channels. */
+export interface FakeDevice {
+  readonly id?: string
+  readonly name: string
+  readonly platform?: string
 }
 
 export interface FakeCloud {
@@ -30,14 +40,19 @@ export interface FakeCloud {
   readonly hosts: Map<string, FakeHost>
   /** Changes what the next `registered` and `opened` list. */
   features: readonly string[]
-  /** The device the relay names in the next `open` (default a Pixel 9 with id `dev_phone`). */
-  device: { readonly id?: string; readonly name: string; readonly platform?: string }
+  /**
+   * The device the relay names in the next `open` (default a Pixel 9 with id `dev_phone`), unless the client's session
+   * was opened with POST /v1/sessions, which names its own.
+   */
+  device: FakeDevice
   /** Path reports received, in order. */
   readonly pathReports: { channel: string; path: string }[]
   /** Close codes the relay sent to host sockets, in order. */
   readonly hostCloses: { code: number; reason: string }[]
   /** `data` messages forwarded per channel, each way. */
   readonly relayed: Map<string, { toHost: number; toClient: number }>
+  /** Pongs the relay received from hosts. */
+  readonly hostPongs: number
   /** Closes every socket with `code`, as the relay does when it restarts (1001). */
   restart(code?: number): void
   /** Signs in an account directly, as if a link had been approved; returns its credentials. */
@@ -45,8 +60,14 @@ export interface FakeCloud {
   approve(): void
   deny(): void
   revoke(): void
-  readonly sessions: Map<string, { active: boolean; heartbeats: number }>
+  readonly sessions: Map<string, FakeSession>
   stop(): void
+}
+
+export interface FakeSession {
+  active: boolean
+  heartbeats: number
+  readonly device?: FakeDevice & { readonly id: string }
 }
 
 export function startFakeCloud(options: FakeCloudOptions = {}): FakeCloud {
@@ -60,7 +81,8 @@ export function startFakeCloud(options: FakeCloudOptions = {}): FakeCloud {
     return entry
   }
   let features = options.features ?? ["path-report"]
-  let device: FakeCloud["device"] = { id: "dev_phone", name: "Pixel 9", platform: "android" }
+  let device: FakeDevice = { id: "dev_phone", name: "Pixel 9", platform: "android" }
+  let hostPongs = 0
   const extras = () => ({
     ...(features.length ? { features } : {}),
     ...(options.irohRelays?.length ? { iroh_relays: options.irohRelays } : {}),
@@ -69,7 +91,7 @@ export function startFakeCloud(options: FakeCloudOptions = {}): FakeCloud {
     hostCloses.push({ code, reason })
     ws.close(code, reason)
   }
-  const sessions = new Map<string, { active: boolean; heartbeats: number }>()
+  const sessions = new Map<string, FakeSession>()
   let state: "pending" | "approved" | "denied" | "consumed" = "pending"
   let polls = 0
   let tokenSerial = 0
@@ -84,7 +106,10 @@ export function startFakeCloud(options: FakeCloudOptions = {}): FakeCloud {
 
   const handle = (ws: Socket, message: any): void => {
     if (message.type === "ping") return void ws.send(JSON.stringify({ type: "pong" }))
-    if (message.type === "pong") return
+    if (message.type === "pong") {
+      if (ws.data.kind === "host") hostPongs++
+      return
+    }
     if (ws.data.kind === "host") {
       if (message.type === "register") {
         if (message.protocol !== "cavcode-remote/1" || !message.public_key || !message.name)
@@ -138,7 +163,7 @@ export function startFakeCloud(options: FakeCloudOptions = {}): FakeCloud {
           type: "open",
           channel,
           public_key: message.public_key,
-          device,
+          device: sessions.get(ws.data.session)?.device ?? device,
         }),
       )
       return void ws.send(JSON.stringify({ type: "opened", channel, ...extras() }))
@@ -237,6 +262,47 @@ export function startFakeCloud(options: FakeCloudOptions = {}): FakeCloud {
       }
       const auth = request.headers.get("authorization")?.replace(/^Bearer /, "")
       if (!auth || !valid.has(auth)) return error(401, "unauthenticated")
+      // The apps open their own session right after signing in (cavchat-cloud docs/API.md, POST /v1/sessions).
+      if (url.pathname === "/v1/sessions" && request.method === "POST") {
+        let input: { client?: unknown; product?: unknown; device?: Record<string, unknown> }
+        try {
+          input = JSON.parse(body)
+        } catch {
+          return error(400, "invalid_request")
+        }
+        if (typeof input.client !== "string" || !input.device || typeof input.device !== "object")
+          return error(400, "invalid_request")
+        const sessionId = `ses_${++serial}`
+        const deviceId = `dev_${serial}`
+        const named = {
+          id: deviceId,
+          name: String(input.device.name ?? "Unknown device").slice(0, 60),
+          platform: typeof input.device.platform === "string" ? input.device.platform : undefined,
+        }
+        sessions.set(sessionId, { active: true, heartbeats: 0, device: named })
+        const now = new Date().toISOString()
+        return json(
+          {
+            session: {
+              id: sessionId,
+              device_id: deviceId,
+              device_name: named.name,
+              platform: named.platform ?? null,
+              client: input.client,
+              product: input.product ?? "cavchat",
+              app_version: input.device.app_version ?? null,
+              created_at: now,
+              last_seen_at: now,
+              ended_at: null,
+              end_reason: null,
+              active: true,
+              current: true,
+            },
+            device: { ...input.device, id: deviceId },
+          },
+          201,
+        )
+      }
       const session = sessions.get(request.headers.get("x-cavchat-session") ?? "")
       if (!session?.active) return error(401, "session_revoked")
       const sessionID = request.headers.get("x-cavchat-session")!
@@ -277,6 +343,10 @@ export function startFakeCloud(options: FakeCloudOptions = {}): FakeCloud {
       return error(404, "not_found")
     },
   })
+  const pinger = setInterval(() => {
+    for (const socket of sockets) socket.send(JSON.stringify({ type: "ping" }))
+  }, options.pingInterval ?? 25_000)
+  pinger.unref?.()
   return {
     url: `http://${server.hostname?.includes(":") ? `[${server.hostname}]` : server.hostname}:${server.port}`,
     calls,
@@ -296,6 +366,9 @@ export function startFakeCloud(options: FakeCloudOptions = {}): FakeCloud {
     pathReports,
     hostCloses,
     relayed,
+    get hostPongs() {
+      return hostPongs
+    },
     restart: (code = 1001) => {
       for (const socket of sockets) socket.close(code, "relay restarting")
     },
@@ -317,6 +390,9 @@ export function startFakeCloud(options: FakeCloudOptions = {}): FakeCloud {
       for (const session of sessions.values()) session.active = false
       for (const socket of sockets) socket.close(4401, "session ended")
     },
-    stop: () => server.stop(true),
+    stop: () => {
+      clearInterval(pinger)
+      server.stop(true)
+    },
   }
 }
