@@ -1,6 +1,6 @@
 # CavCode releases
 
-## Unreleased
+## 0.2.5
 
 - Windows: `cavcode remote firewall` lets the CavChat apps on your network
   through Windows Firewall, which otherwise keeps out direct connections and
