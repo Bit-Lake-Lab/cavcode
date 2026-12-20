@@ -7,6 +7,8 @@
   commands, so the catalog can offer them for coding.
 - An idle model runtime with cavs-mesh 0.9.0 is replaced by 0.9.1 the next
   time CavCode uses it.
+- A turn stopped for repeating a tool call no longer sends the model one more
+  request before it ends.
 
 ## 0.2.8
 

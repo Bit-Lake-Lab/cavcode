@@ -753,7 +753,11 @@ asked nor was refused. Two fixes:
     a row (`Tuning.limit`), it refuses that call with "CavCode stopped this
     turn: the model called <tool> with the same input 3 times in a row, which
     is a loop. …" and interrupts the session, in the interface and in
-    `cavcode run`. Another call in between starts the count again.
+    `cavcode run`. Another call in between starts the count again. The
+    interrupt is sent once the refusal is recorded, and the session can ask
+    the model again before it lands; the plugin's `context` hook holds that
+    request (up to 5 s) so the interrupt ends the turn first, and the model
+    is never asked after the stop.
   - `test/loop.test.ts` covers the three.
 - **Proof.**
   - `test/safety.test.ts`, in process: a write outside the project is

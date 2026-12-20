@@ -12,6 +12,8 @@ import type { PluginInternal } from "@opencode/core/plugin/internal"
 export const Tuning = {
   /** Identical calls in a row that end the turn. */
   limit: 3,
+  /** How long the next model request of a stopped turn waits for the interrupt before it goes on anyway. */
+  holdMs: 5_000,
 }
 
 /** The same JSON for the same input, whatever the order of its keys. */
@@ -56,18 +58,30 @@ export const LoopPlugin = define({
   effect: (ctx) =>
     Effect.gen(function* () {
       const calls = counter()
+      // Sessions whose turn is being stopped, until the interrupt has landed.
+      const stopping = new Set<string>()
       yield* ctx.tool.hook("execute.before", (event) =>
         Effect.gen(function* () {
           if (event.codemode) return
           const count = calls.call(event.sessionID, event.tool, event.input)
           if (count < Tuning.limit) return
           calls.reset(event.sessionID)
+          stopping.add(event.sessionID)
           // Once this call has failed, so the refusal is recorded before the turn ends.
           yield* Effect.forkDetach(
-            ctx.session.interrupt({ sessionID: event.sessionID }).pipe(Effect.delay("50 millis"), Effect.ignore),
+            ctx.session.interrupt({ sessionID: event.sessionID }).pipe(
+              Effect.delay("50 millis"),
+              Effect.ignore,
+              Effect.ensuring(Effect.sync(() => stopping.delete(event.sessionID))),
+            ),
           )
           return yield* Effect.fail(new Tool.Error({ message: stoppedMessage(event.tool, count) }))
         }),
+      )
+      // The refusal can reach the session before the interrupt does, and the session then asks the model again. That
+      // request waits here, so the interrupt ends the turn before the model is asked; if none comes, it goes on.
+      yield* ctx.session.hook("context", (event) =>
+        stopping.has(event.sessionID) ? Effect.sleep(Tuning.holdMs) : Effect.void,
       )
     }),
 } satisfies PluginInternal.InternalPlugin)
