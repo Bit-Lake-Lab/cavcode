@@ -25,10 +25,11 @@ import {
 
 function download(context: Plugin.Context, entry: CatalogModel) {
   const name = entry.name ?? entry.id
-  const size = entry.download_bytes ?? entry.size_bytes
+  const size = MeshClient.formatBytes(MeshClient.downloadSize(entry))
+  const update = entry.installed && entry.update_available
   const from = MeshClient.publisher(entry)
   context.ui.toast.show({
-    message: `${entry.installed ? "Updating" : "Installing"} ${name}${size ? ` (${MeshClient.formatBytes(size)})` : ""}${from ? ` from ${from}` : ""}`,
+    message: `${entry.installed ? "Updating" : "Installing"} ${name}${size ? ` (${update ? `downloads ${size}` : size})` : ""}${from ? ` from ${from}` : ""}`,
   })
   startDownload(entry.id, name, (error) => {
     if (error) {

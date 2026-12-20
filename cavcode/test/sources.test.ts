@@ -100,6 +100,35 @@ test("an install shows its phases, where the model comes from, and makes it the 
   expect(await printed(() => models.list({ json: false, all: false }))).toMatch(/\*\s+tiny-test.*installed/)
 })
 
+test("an update says what it downloads on this computer, and the whole model when the runtime does not say", async () => {
+  await printed(() => models.pull({ id: "tiny-test" }))
+  // A new version: the runtime says the update downloads 683 MB here (SOURCES.md §9).
+  await fake("catalog", { model: "tiny-test", set: { version: 2, update_bytes: 683_000_000 } })
+  try {
+    expect(await printed(() => models.list({ json: false, all: false }))).toMatch(
+      /tiny-test.*update · downloads 683 MB/,
+    )
+    const json = JSON.parse(await printed(() => models.list({ json: true, all: false })))
+    expect(json.find((item: { id: string }) => item.id === "tiny-test")).toMatchObject({
+      update_available: true,
+      update_bytes: 683_000_000,
+      downloads_bytes: 683_000_000,
+    })
+    expect(json.find((item: { id: string }) => item.id === "hf-test")).toMatchObject({ downloads_bytes: 4_000_000 })
+    expect(await printed(() => models.pull({ id: "tiny-test" }))).toContain(
+      "Updating Tiny Test (downloads 683 MB) from Ollama",
+    )
+    // Offline, the runtime cannot say: the whole model is shown.
+    await fake("offline", { offline: true })
+    expect(await printed(() => models.list({ json: false, all: false }))).toMatch(
+      /tiny-test.*update · downloads 3\.0 MB/,
+    )
+  } finally {
+    await fake("offline", { offline: false })
+    await fake("catalog", { model: "tiny-test", set: { version: 1, update_bytes: null } })
+  }
+})
+
 test("the licence: the publisher's text, else the catalog's name and link", async () => {
   const text = await printed(() => models.license({ id: "tiny-test" }))
   expect(text).toContain("Tiny Test · Apache-2.0 · https://www.apache.org/licenses/LICENSE-2.0")

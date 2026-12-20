@@ -953,9 +953,14 @@ commands are dropped and reported):
   downloads.
 - **CLI** (talks to the Mesh directly through `mesh/ensure.ts`):
   - `cavcode models` / `models list`: id, name, size, context, from, and a
-    state (installed / update available / retired / needs a newer CavCode /
-    the install's phase). `--json` adds `from` and `needs_update`.
+    state (installed / update · downloads <size> / retired / needs a newer
+    CavCode / the install's phase). An update shows what it downloads on this
+    computer: the runtime's `update_bytes` (cavs-mesh 0.9.2 onward, SOURCES.md
+    §9), else the whole model (`download_bytes`, then `size_bytes`). `--json`
+    adds `from`, `needs_update` and `downloads_bytes` (what `pull` downloads
+    now); `update_bytes` passes through as the runtime gives it.
   - `cavcode models pull <id>`: "Installing <name> (<size>) from <publisher>",
+    or for an update "Updating <name> (downloads <size>) from <publisher>",
     then a progress bar by phase (one line per phase without a terminal).
     Ctrl-C leaves the pull running in the Mesh for 10 s; the next pull joins
     it or resumes it.
@@ -966,7 +971,7 @@ commands are dropped and reported):
   dialog and the apps can see it):
   - `/download` opens a select dialog (`tui/catalog-options.ts` builds its
     rows). Each row shows: name, size, context, "from Ollama", and a state
-    (`installed`, `default`, `update available`, `installing`, `retired: …`,
+    (`installed`, `default`, `update · downloads 683 MB`, `installing`, `retired: …`,
     `needs a newer CavCode`, `recommended for small computers`). Groups:
     Installed, Available, Needs a newer CavCode, Too large for this computer
     (hidden), Also installed (from CavChat). Actions: Enter installs or

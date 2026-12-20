@@ -304,6 +304,15 @@ export function startFakeMesh(options: FakeMeshOptions = {}) {
         interrupts.add(body?.model)
         return Response.json({ ok: true })
       }
+      if (url.pathname === "/_fake/catalog") {
+        // Changes a catalog entry: `{model, set}`, a null value removes the field (a new version, its update_bytes).
+        const { model, set } = body as { model: string; set: Record<string, unknown> }
+        const index = catalog.findIndex((entry) => entry.id === model)
+        const next = { ...catalog[index], ...set }
+        for (const [key, value] of Object.entries(set)) if (value === null) delete next[key]
+        catalog[index] = next
+        return new Response(null, { status: 204 })
+      }
       if (url.pathname === "/_fake/offline") {
         offline = body?.offline === true
         return Response.json({ ok: true })
@@ -341,12 +350,15 @@ export function startFakeMesh(options: FakeMeshOptions = {}) {
           signing_key: pinned.signing_key,
           importer_latest: importer,
           models: catalog.map((entry) => {
-            const { ref: _ref, ...rest } = shown(entry)
+            const { ref: _ref, update_bytes, ...rest } = shown(entry)
+            // What the update downloads on this device: only with an update, and not while the catalog is offline.
+            const update = installed.has(entry.id) && entry.version !== 1
             return {
               ...rest,
+              ...(update && !offline && update_bytes !== undefined ? { update_bytes } : {}),
               installed: installed.has(entry.id),
               installed_version: installed.has(entry.id) ? 1 : null,
-              update_available: installed.has(entry.id) && entry.version !== 1,
+              update_available: update,
               retired: entry.retired ?? false,
               publisher: entry.sources?.[0]?.kind ?? "cavsdb",
             }

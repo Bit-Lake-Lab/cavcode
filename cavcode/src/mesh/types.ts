@@ -68,6 +68,11 @@ export interface CatalogModel {
   /** The version installed: an integer for catalog v5, `vN` for a hub's catalog. */
   readonly installed_version?: number | string | null
   readonly update_available?: boolean
+  /**
+   * Runtime 0.9.2 onward, with `update_available`: what the update downloads on this computer (the parts it lacks, by
+   * the version's index; else every file), SOURCES.md §9. Absent while the catalog is offline.
+   */
+  readonly update_bytes?: number
   /** Catalog v5: no longer offered. An installed copy keeps working and can be removed; it cannot be installed. */
   readonly retired?: boolean
   /** Catalog v5: where the files come from, as the runtime reads the entry's first source. */

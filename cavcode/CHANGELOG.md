@@ -1,5 +1,12 @@
 # CavCode releases
 
+## Unreleased
+
+- An update says what it downloads on this computer: `cavcode models` and
+  `/download` show "update · downloads 683 MB" when only part of the model
+  changed (cavs-mesh 0.9.2 onward), and the whole model when the runtime
+  cannot say. `cavcode models --json` gives it as `downloads_bytes`.
+
 ## 0.2.10
 
 - The first `cavcode run -m cavs/<model>` on a computer, or after CavChat
