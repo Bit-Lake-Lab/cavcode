@@ -1,6 +1,6 @@
 # CavCode releases
 
-## Unreleased
+## 0.2.3
 
 - Direct connections: a CavChat app on the same network as this computer
   connects to it directly instead of going through the relay, and moves back
