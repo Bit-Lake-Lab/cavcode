@@ -1,16 +1,24 @@
 // What the remote host is doing, in <state>/remote.json: written by the background service, read by
 // `cavcode remote status` and the interface.
 import { Paths } from "../paths"
+import type { PathKind } from "./direct/protocol"
 import { readJson, writeJson } from "../util/json-file"
 
 export interface RemoteDevice {
+  /** The relay channel the device came on last; it changes when a session resumes on a new channel. */
   readonly channel: string
+  /** The session's own id, stable across a resume. */
+  readonly session?: string
   readonly id?: string
   readonly name: string
   readonly platform?: string
   /** Fingerprint of the client's key for this connection. */
   readonly fingerprint?: string
   readonly since: number
+  /** Where this computer's messages to the device travel (cavchat-cloud docs/DIRECT.md §3.9). */
+  readonly path?: PathKind
+  /** The relay socket dropped while the device was on a direct path; it has 10 minutes to resume. */
+  readonly detached?: boolean
 }
 
 export interface RemoteStatus {
@@ -21,8 +29,23 @@ export interface RemoteStatus {
   /** Fingerprint of this computer's key; the apps show the same one. */
   readonly fingerprint?: string
   readonly devices: readonly RemoteDevice[]
+  /** Whether direct connections are on (they are unless turned off). */
+  readonly direct?: boolean
   readonly error?: string
   readonly updated: number
+}
+
+/** How the status names a device's path (cavchat-cloud docs/DIRECT.md §3.9). */
+export function pathLabel(device: RemoteDevice) {
+  const label =
+    device.path === "lan"
+      ? "direct · this network"
+      : device.path === "iroh"
+        ? "direct · internet"
+        : device.path === "local"
+          ? "local"
+          : "relay"
+  return device.detached ? `${label} · relay lost, waiting` : label
 }
 
 export function read(): RemoteStatus | undefined {

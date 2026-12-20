@@ -28,7 +28,7 @@ export const limits = {
   listLimit: 100,
 }
 
-type Message = Record<string, unknown> & { t?: unknown }
+export type Message = Record<string, unknown> & { t?: unknown }
 
 const failure = (status: number, tag: string, message: string) => ({ status, body: { _tag: tag, message } })
 
@@ -139,12 +139,19 @@ export class Tunnel {
 
   receive(text: string) {
     if (this.closed) return
-    let message: Message
+    let message: unknown
     try {
       message = JSON.parse(text)
     } catch {
       return
     }
+    if (message && typeof message === "object" && !Array.isArray(message)) this.receiveMessage(message as Message)
+  }
+
+  /** Handles one tunnel message already parsed (a session parses each one to find its own `path.*` kinds). */
+  receiveMessage(input: Message) {
+    if (this.closed) return
+    let message = input
     if (message.t === "frag") {
       if (typeof message.data !== "string") return
       const last = message.more !== true
@@ -257,6 +264,18 @@ export class Tunnel {
       if (own) this.streams.delete(id)
       if (own && !refused && !controller.signal.aborted && !this.closed) await this.send({ t: "end", id, reason })
     }
+  }
+
+  /**
+   * After a direct path was lost (DIRECT.md §3.7): closes the open streams without `end` (the client subscribes again)
+   * and drops a message half reassembled. Requests in flight keep running and answer on the new path.
+   */
+  reset() {
+    for (const controller of this.streams.values()) controller.abort()
+    this.streams.clear()
+    this.buffer = undefined
+    this.bufferBytes = 0
+    this.oversized = false
   }
 
   close() {

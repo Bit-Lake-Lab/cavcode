@@ -1,6 +1,6 @@
 // `cavcode remote on|off|status` (FORK.md §8).
 import { AccountStore } from "../account/store"
-import { RemoteStatusFile, type RemoteStatus } from "../remote/status"
+import { pathLabel, RemoteStatusFile, type RemoteStatus } from "../remote/status"
 import { Settings } from "../settings"
 import { line, style, table } from "./output"
 
@@ -51,14 +51,18 @@ export function printStatus() {
   if (status?.name) line(`This computer: ${status.name}`)
   if (status?.fingerprint)
     line(`Key fingerprint: ${style.bold(status.fingerprint)} ${style.dim("(the CavChat app shows the same)")}`)
+  const direct = Settings.directEnabled(settings)
+  line(`Direct connections: ${direct ? "on" : "off"}`)
+  if (!direct && process.env.CAVCODE_REMOTE_DIRECT === "0") line(style.dim("CAVCODE_REMOTE_DIRECT=0 keeps them off."))
   if (status?.devices.length) {
     line("")
     table([
-      ["DEVICE", "PLATFORM", "CONNECTED", "KEY"].map(style.bold),
+      ["DEVICE", "PLATFORM", "CONNECTED", "PATH", "KEY"].map(style.bold),
       ...status.devices.map((device) => [
         device.name,
         device.platform ?? "",
         ago(device.since),
+        pathLabel(device),
         device.fingerprint ?? "",
       ]),
     ])
@@ -71,4 +75,9 @@ export function requireSignedIn() {
 
 export function setEnabled(enabled: boolean) {
   Settings.update((current) => ({ ...current, remote: { ...current.remote, enabled } }))
+}
+
+/** Direct connections on or off (`remote on --direct | --no-direct`); the running host follows within a second. */
+export function setDirect(direct: boolean) {
+  Settings.update((current) => ({ ...current, remote: { ...current.remote, direct } }))
 }

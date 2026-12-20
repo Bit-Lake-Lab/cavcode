@@ -1,5 +1,6 @@
 // Keeps the remote host running while remote access is on and an account is signed in, and stops it otherwise
 // (`cavcode remote on|off`, /remote). Turning it off closes the relay socket, which drops every connected app.
+// Direct connections follow their setting while the host runs, without dropping anyone.
 import { AccountStore } from "../account/store"
 import { RemoteHost } from "../remote/host"
 import { RemoteStatusFile } from "../remote/status"
@@ -11,7 +12,7 @@ export async function supervise(
   signal: AbortSignal,
   log: (message: string) => void,
 ) {
-  let running: { controller: AbortController; done: Promise<void>; key: string } | undefined
+  let running: { controller: AbortController; done: Promise<void>; key: string; host: RemoteHost } | undefined
   RemoteStatusFile.write({ state: "off", devices: [] })
   while (!signal.aborted) {
     const settings = Settings.read()
@@ -26,13 +27,20 @@ export async function supervise(
     }
     if (wanted && !running) {
       const controller = new AbortController()
-      const host = new RemoteHost({ port: input.port, password: input.password, name: settings.remote?.name, log })
+      const host = new RemoteHost({
+        port: input.port,
+        password: input.password,
+        name: settings.remote?.name,
+        log,
+        direct: { enabled: Settings.directEnabled(settings) },
+      })
       const done = host.run(controller.signal).catch((error) => {
         log(`remote host failed: ${error instanceof Error ? error.message : error}`)
         RemoteStatusFile.write({ state: "error", devices: [], error: String(error) })
       })
-      running = { controller, done, key }
+      running = { controller, done, key, host }
     }
+    running?.host.setDirect(Settings.directEnabled(settings))
     await sleep(1_000, signal)
   }
   if (running) {

@@ -41,7 +41,7 @@ export async function boot() {
     await Bun.sleep(25)
   }
   await Bun.sleep(300)
-  return { call, close: () => Effect.runPromise(Scope.close(scope, Exit.void)) }
+  return { call, handler, close: () => Effect.runPromise(Scope.close(scope, Exit.void)) }
 }
 
 /** Records every destination `fetch` is asked for. */

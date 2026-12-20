@@ -1,4 +1,7 @@
 // A stand-in for the CavChat account API (device link, sessions, remote relay) and Firebase Authentication, for tests.
+// The relay lists its features (cavchat-cloud docs/DIRECT.md §2.1), takes path reports when it lists `path-report`
+// (ignoring one for a channel that is no longer open), and like the real one closes a host socket with 4400 on a
+// message it does not know.
 import type { ServerWebSocket } from "bun"
 
 type Socket = ServerWebSocket<{ kind: "host" | "client"; hostID?: string; channel?: string; session: string }>
@@ -13,10 +16,30 @@ export interface FakeHost {
   readonly registerHeaders: Record<string, string>
 }
 
+export interface FakeCloudOptions {
+  readonly hostname?: string
+  readonly port?: number
+  /** The relay's features in `registered` and `opened` (default `["path-report"]`); `[]` acts as an old relay. */
+  readonly features?: readonly string[]
+  readonly irohRelays?: readonly string[]
+}
+
 export interface FakeCloud {
   readonly url: string
   readonly calls: string[]
   readonly hosts: Map<string, FakeHost>
+  /** Changes what the next `registered` and `opened` list. */
+  features: readonly string[]
+  /** The device the relay names in the next `open` (default a Pixel 9 with id `dev_phone`). */
+  device: { readonly id?: string; readonly name: string; readonly platform?: string }
+  /** Path reports received, in order. */
+  readonly pathReports: { channel: string; path: string }[]
+  /** Close codes the relay sent to host sockets, in order. */
+  readonly hostCloses: { code: number; reason: string }[]
+  /** `data` messages forwarded per channel, each way. */
+  readonly relayed: Map<string, { toHost: number; toClient: number }>
+  /** Closes every socket with `code`, as the relay does when it restarts (1001). */
+  restart(code?: number): void
   /** Signs in an account directly, as if a link had been approved; returns its credentials. */
   session(): { idToken: string; refreshToken: string; sessionId: string }
   approve(): void
@@ -26,8 +49,26 @@ export interface FakeCloud {
   stop(): void
 }
 
-export function startFakeCloud(): FakeCloud {
+export function startFakeCloud(options: FakeCloudOptions = {}): FakeCloud {
   const calls: string[] = []
+  const pathReports: { channel: string; path: string }[] = []
+  const hostCloses: { code: number; reason: string }[] = []
+  const relayed = new Map<string, { toHost: number; toClient: number }>()
+  const counter = (channel: string) => {
+    const entry = relayed.get(channel) ?? { toHost: 0, toClient: 0 }
+    relayed.set(channel, entry)
+    return entry
+  }
+  let features = options.features ?? ["path-report"]
+  let device: FakeCloud["device"] = { id: "dev_phone", name: "Pixel 9", platform: "android" }
+  const extras = () => ({
+    ...(features.length ? { features } : {}),
+    ...(options.irohRelays?.length ? { iroh_relays: options.irohRelays } : {}),
+  })
+  const closeHost = (ws: Socket, code: number, reason: string) => {
+    hostCloses.push({ code, reason })
+    ws.close(code, reason)
+  }
   const sessions = new Map<string, { active: boolean; heartbeats: number }>()
   let state: "pending" | "approved" | "denied" | "consumed" = "pending"
   let polls = 0
@@ -59,12 +100,26 @@ export function startFakeCloud(): FakeCloud {
           socket: ws,
           registerHeaders: {},
         })
-        return void ws.send(JSON.stringify({ type: "registered", host_id: id }))
+        return void ws.send(JSON.stringify({ type: "registered", host_id: id, ...extras() }))
       }
+      if (message.type === "path") {
+        // Only a relay that lists path-report knows the message; it counts it and never forwards it.
+        if (!features.includes("path-report")) return closeHost(ws, 4400, "unknown message")
+        const wellFormed = typeof message.channel === "string" && /^ch_[0-9a-f]{32}$/.test(message.channel)
+        if (!wellFormed || !["relay", "lan", "iroh"].includes(message.path))
+          return closeHost(ws, 4400, "bad path report")
+        // A report for a channel that is not open (the client may have just left) is ignored.
+        if (channels.get(message.channel)?.host !== ws.data.hostID) return
+        pathReports.push({ channel: message.channel, path: message.path })
+        return
+      }
+      if (message.type !== "data" && message.type !== "close") return closeHost(ws, 4400, "unknown message")
       const channel = channels.get(message.channel)
       if (!channel || channel.host !== ws.data.hostID) return
-      if (message.type === "data")
+      if (message.type === "data") {
+        counter(message.channel).toClient++
         channel.client.send(JSON.stringify({ type: "data", channel: message.channel, payload: message.payload }))
+      }
       if (message.type === "close") {
         channels.delete(message.channel)
         channel.client.close(4410, "host closed the channel")
@@ -74,7 +129,8 @@ export function startFakeCloud(): FakeCloud {
     if (message.type === "hello") {
       const host = hosts.get(ws.data.hostID!)
       if (!host) return void ws.close(4404, "host left")
-      const channel = `ch_${++serial}`
+      // Like the relay's: `ch_` and 32 lowercase hex digits (the serial keeps them distinct and readable in logs).
+      const channel = `ch_${(++serial).toString(16).padStart(32, "0")}`
       ws.data.channel = channel
       channels.set(channel, { host: host.id, client: ws })
       host.socket.send(
@@ -82,13 +138,14 @@ export function startFakeCloud(): FakeCloud {
           type: "open",
           channel,
           public_key: message.public_key,
-          device: { id: "dev_phone", name: "Pixel 9", platform: "android" },
+          device,
         }),
       )
-      return void ws.send(JSON.stringify({ type: "opened", channel }))
+      return void ws.send(JSON.stringify({ type: "opened", channel, ...extras() }))
     }
     if (message.type === "data" && ws.data.channel) {
       const channel = channels.get(ws.data.channel)
+      counter(ws.data.channel).toHost++
       hosts
         .get(channel?.host ?? "")
         ?.socket.send(JSON.stringify({ type: "data", channel: ws.data.channel, payload: message.payload }))
@@ -112,8 +169,8 @@ export function startFakeCloud(): FakeCloud {
   }
 
   const server = Bun.serve<Socket["data"]>({
-    hostname: "127.0.0.1",
-    port: 0,
+    hostname: options.hostname ?? "127.0.0.1",
+    port: options.port ?? 0,
     websocket: {
       open(ws) {
         sockets.add(ws)
@@ -221,9 +278,27 @@ export function startFakeCloud(): FakeCloud {
     },
   })
   return {
-    url: `http://127.0.0.1:${server.port}`,
+    url: `http://${server.hostname?.includes(":") ? `[${server.hostname}]` : server.hostname}:${server.port}`,
     calls,
     hosts,
+    get features() {
+      return features
+    },
+    set features(next) {
+      features = next
+    },
+    get device() {
+      return device
+    },
+    set device(next) {
+      device = next
+    },
+    pathReports,
+    hostCloses,
+    relayed,
+    restart: (code = 1001) => {
+      for (const socket of sockets) socket.close(code, "relay restarting")
+    },
     session() {
       const idToken = token()
       valid.add(idToken)
