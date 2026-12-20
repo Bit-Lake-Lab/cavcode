@@ -1,6 +1,6 @@
 # CavCode releases
 
-## Unreleased
+## 0.2.8
 
 - Ships cavs-mesh 0.9.0: an update of a model that is already installed
   downloads only the parts that changed and puts them straight into the store,
