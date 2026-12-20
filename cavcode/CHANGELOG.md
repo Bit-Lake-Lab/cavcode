@@ -1,5 +1,10 @@
 # CavCode releases
 
+## Unreleased
+
+- Direct connections: a device that moves back to the relay and closes its
+  direct connection right away no longer loses its open event streams.
+
 ## 0.2.3
 
 - Direct connections: a CavChat app on the same network as this computer

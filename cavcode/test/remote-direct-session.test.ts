@@ -370,3 +370,67 @@ test("a planned switch back the client follows in time is not a loss", async () 
   expect(env.relay.out.some((message) => message.t === "path.lost")).toBe(false)
   expect((verified.stream as typeof app.stream).ended).toBe(true)
 })
+
+test("a client that closes as soon as it reads the host's answering switch ends a planned switch, not a loss", async () => {
+  const env = setup()
+  const { app, verified } = await switched(env)
+  env.relay.send({ t: "path.switch", v: 1, path: "lan", conn: verified.conn })
+  app.send({ t: "sub", id: 3, path: "/api/event" })
+  await settle()
+  expect(app.received.at(-1)).toMatchObject({ t: "evt", id: 3 })
+  // The socket is backed up, so the host's write of its switch has not returned when the client reads it and closes.
+  const host = verified.stream as typeof app.stream
+  host.backlog = 2 * 1024 * 1024
+  app.send({ t: "path.switch", v: 1, path: "relay" })
+  await settle()
+  expect(app.received.at(-1)).toEqual({ t: "path.switch", v: 1, path: "relay" })
+  app.stream.destroy()
+  await settle()
+  expect(env.relay.out.some((message) => message.t === "path.lost")).toBe(false)
+  expect(env.aborted).toEqual([])
+  expect(env.session.path).toBe("relay")
+  expect(env.reports.at(-1)).toBe("ch_1")
+  // The subscription and the requests go on over the relay.
+  env.relay.send(req(4))
+  await settle()
+  expect(env.relay.out.at(-1)).toMatchObject({ t: "res", id: 4 })
+  expect(env.relay.out.some((message) => message.t === "end")).toBe(false)
+})
+
+test("a client that closes right after reading the host's planned switch back loses nothing", async () => {
+  const env = setup()
+  const { app, verified } = await switched(env)
+  env.relay.send({ t: "path.switch", v: 1, path: "lan", conn: verified.conn })
+  app.send({ t: "sub", id: 3, path: "/api/event" })
+  await settle()
+  const host = verified.stream as typeof app.stream
+  host.backlog = 2 * 1024 * 1024
+  env.session.directDisabled()
+  await settle()
+  expect(app.received.at(-1)).toEqual({ t: "path.switch", v: 1, path: "relay" })
+  // The client closes without writing its own switch on the connection: it writes on the relay from now on.
+  app.stream.destroy()
+  await settle()
+  expect(env.relay.out.some((message) => message.t === "path.lost")).toBe(false)
+  expect(env.aborted).toEqual([])
+  expect(env.session.path).toBe("relay")
+  env.relay.send(req(5))
+  await settle()
+  expect(env.relay.out.at(-1)).toMatchObject({ t: "res", id: 5 })
+  // The switch back is over: its 10 s wait does not turn into a loss.
+  env.clock.advance(timing.switchBack)
+  await settle()
+  expect(env.relay.out.some((message) => message.t === "path.lost")).toBe(false)
+})
+
+test("a connection that closes while both directions still use it is still a loss", async () => {
+  const env = setup()
+  const { app, verified } = await switched(env)
+  env.relay.send({ t: "path.switch", v: 1, path: "lan", conn: verified.conn })
+  await settle()
+  const host = verified.stream as typeof app.stream
+  host.backlog = 2 * 1024 * 1024
+  app.stream.destroy()
+  await settle()
+  expect(env.relay.out.at(-1)).toEqual({ t: "path.lost", v: 1, conn: verified.conn, reason: "closed" })
+})

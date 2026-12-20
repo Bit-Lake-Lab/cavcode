@@ -255,6 +255,12 @@ at most one a second per channel, with the path the host writes on.
   connections off on the computer starts the same from the host's side; a
   client that has not switched back within 10 s has lost the connection
   (3.6.3, reason `timeout`).
+- A connection that closes once a switch away from it is under way (the host
+  has handed its `path.switch` to it, or has read the client's and is moving
+  its own direction too) ends that planned switch: it is not a loss, no
+  `path.lost` is sent and streams go on. A client may close the connection as
+  soon as it reads the host's switch, even before writing its own; it then
+  writes on the relay.
 - A `path.switch` naming a `conn` the host does not have is answered on the
   relay with `path.lost {conn, reason:"not connected"}`, and both sides go
   back to the relay as after a loss. A switch naming a connection the host
