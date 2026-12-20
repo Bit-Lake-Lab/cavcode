@@ -367,6 +367,7 @@ export class RemoteSession implements DirectOwner {
 
   private connectionLost(connection: DirectConnection, reason: string) {
     if (this.connections.get(connection.id) !== connection) return
+    if (this.plannedEnd(connection)) return this.ended(connection)
     const used = this.inUse(connection)
     this.connections.delete(connection.id)
     this.remember(connection.id)
@@ -375,6 +376,29 @@ export class RemoteSession implements DirectOwner {
     this.context.log(`remote device ${this.info.name}: direct connection lost (${reason})`)
     this.dropDirect()
     this.lifecycle.directGone(lostMessage(connection.id, reason))
+  }
+
+  /**
+   * Whether a connection that closed was already being left with a planned switch (§3.6): the host had handed its
+   * `path.switch` away to it, or the client's switch away was read and the host's direction is leaving it too. A peer
+   * closes as soon as it reads the other side's switch, which can land before the host's write of it has returned.
+   */
+  private plannedEnd(connection: DirectConnection) {
+    if (this.outbox.handedSwitch(connection)) return true
+    const hostLeaving = this.outbox.path !== connection || this.outbox.destination !== connection
+    return hostLeaving && this.inbox.reading !== connection.id
+  }
+
+  /** The end of a planned switch: both directions go on where they were switching to, with nothing lost or reset. */
+  private ended(connection: DirectConnection) {
+    this.connections.delete(connection.id)
+    this.remember(connection.id)
+    if (this.latest === connection) this.latest = undefined
+    // A client that closed right after reading the host's switch writes on the relay from now on.
+    this.inbox.forget(connection.id)
+    this.outbox.leave(connection)
+    this.context.log(`remote device ${this.info.name}: direct connection closed after a switch`)
+    this.retireUnused()
   }
 
   private peerLost(message: Message) {

@@ -6,7 +6,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import { startFakeCloud } from "./fake/cloud"
 import { PathClient } from "./fake/path-client"
 
-const cloud = startFakeCloud()
+const cloud = startFakeCloud({ pingInterval: 200 })
 process.env.CAVCODE_API_URL = cloud.url
 process.env.CAVCODE_IDENTITY_URL = cloud.url
 process.env.CAVCODE_SECURETOKEN_URL = cloud.url
@@ -311,6 +311,54 @@ test("an old relay without path-report gets no reports and keeps the host connec
   expect(cloud.hostCloses.filter((entry) => entry.code === 4400)).toEqual([])
   app.close()
   cloud.features = ["path-report"]
+})
+
+test("the client moving back to the relay and closing at once keeps its subscription, with no loss", async () => {
+  const { app } = await direct()
+  const ticks: number[] = []
+  await app.subscribe("/api/event", (data) => ticks.push(data.n ?? -1))
+  await until(() => ticks.length > 2, "events on the direct connection")
+  const cancelled = streamsCancelled
+  // The client switches back and closes its socket as soon as it reads the host's answering switch.
+  app.switchToRelay()
+  await app.waitFor((message) => message.t === "path.switch" && message.path === "relay")
+  await app.directClosed
+  await until(() => device(app.channel)?.path === "relay", "status back to relay")
+  const seen = ticks.length
+  await until(() => ticks.length > seen + 2, "events on the relay")
+  expect(app.control.some((message) => message.t === "path.lost")).toBe(false)
+  expect(streamsCancelled).toBe(cancelled)
+  app.close()
+})
+
+test("the relay pings the host, which answers while its traffic is on a direct path", async () => {
+  const { app } = await direct()
+  const pongs = cloud.hostPongs
+  await until(() => cloud.hostPongs > pongs + 1, "pongs from the host")
+  app.close()
+})
+
+test("an app that opened its own session with POST /v1/sessions is named as it said", async () => {
+  const response = await fetch(`${cloud.url}/v1/sessions`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${credentials.idToken}`, "content-type": "application/json" },
+    body: JSON.stringify({ client: "android", device: { name: "Galaxy Tab", platform: "android" } }),
+  })
+  expect(response.status).toBe(201)
+  const opened = (await response.json()) as { session: { id: string; device_id: string; current: boolean } }
+  expect(opened.session.current).toBe(true)
+  await until(() => cloud.hosts.size > 0, "host registered")
+  const target = registered()
+  const app = await PathClient.connect({
+    api: cloud.url,
+    hostID: target.id,
+    hostPublicKey: target.public_key,
+    idToken: credentials.idToken,
+    sessionId: opened.session.id,
+  })
+  await until(() => device(app.channel)?.name === "Galaxy Tab", "device named by its session")
+  expect(device(app.channel)?.id).toBe(opened.session.device_id)
+  app.close()
 })
 
 test("4401 ends every session, direct connections included, and signs CavCode out", async () => {
