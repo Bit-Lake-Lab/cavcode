@@ -4,6 +4,8 @@ import { pathLabel, RemoteStatusFile, type RemoteStatus } from "../remote/status
 import { Settings } from "../settings"
 import { line, style, table } from "./output"
 
+const signedOut = "on, but signed out: sign in with cavcode login"
+
 function ago(since: number) {
   const seconds = Math.max(0, Math.round((Date.now() - since) / 1000))
   if (seconds < 60) return `${seconds}s`
@@ -11,8 +13,13 @@ function ago(since: number) {
   return `${Math.round(seconds / 3600)}h`
 }
 
-export function describe(status: RemoteStatus | undefined, enabled: boolean) {
+/**
+ * The state of remote access in words. Signed out comes first: without an account nothing connects, whatever an earlier
+ * run of the background service left in the status file (or when it has not run yet).
+ */
+export function describe(status: RemoteStatus | undefined, enabled: boolean, signedIn = true) {
   if (!enabled) return "off"
+  if (!signedIn) return signedOut
   if (!status) return "on, waiting for the background service"
   switch (status.state) {
     case "connected":
@@ -20,7 +27,7 @@ export function describe(status: RemoteStatus | undefined, enabled: boolean) {
     case "connecting":
       return `on, connecting${status.error ? ` (${status.error})` : ""}`
     case "signed_out":
-      return "on, but signed out: sign in with cavcode login"
+      return signedOut
     case "error":
       return `on, failing: ${status.error ?? "unknown error"}`
     case "off":
@@ -41,8 +48,11 @@ export async function waitFor(predicate: (status: RemoteStatus | undefined) => b
 export function printStatus() {
   const settings = Settings.read()
   const enabled = Settings.remoteEnabled(settings)
-  const status = RemoteStatusFile.read()
-  line(`Remote access: ${enabled ? style.green(describe(status, enabled)) : describe(status, enabled)}`)
+  const signedIn = AccountStore.read() !== undefined
+  // Signed out, what the status file says about devices and advertising is from a session that is over.
+  const status = signedIn ? RemoteStatusFile.read() : undefined
+  const said = describe(status, enabled, signedIn)
+  line(`Remote access: ${enabled && signedIn ? style.green(said) : said}`)
   if (!enabled) {
     if (process.env.CAVCODE_REMOTE === "0") line(style.dim("CAVCODE_REMOTE=0 keeps it off."))
     else line(style.dim("Turn it on with: cavcode remote on"))

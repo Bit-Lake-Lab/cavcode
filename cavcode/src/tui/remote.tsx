@@ -15,11 +15,12 @@ const deviceKey = (device: RemoteDevice) => device.session ?? device.channel
 function label() {
   const status = remote()
   if (!enabled()) return undefined
+  // Signed out first: a status file from an earlier session can still say connected.
+  if (!account() || status?.state === "signed_out") return { text: "Remote: sign in", ok: false }
   if (status?.state === "connected") {
     const count = status.devices.length
     return { text: `Remote on${count ? ` · ${count} device${count === 1 ? "" : "s"}` : ""}`, ok: true }
   }
-  if (status?.state === "signed_out") return { text: "Remote: sign in", ok: false }
   if (status?.state === "error") return { text: "Remote: failing", ok: false }
   return { text: "Remote: connecting", ok: false }
 }
@@ -61,10 +62,10 @@ async function showRemote(context: Plugin.Context) {
   const on = enabled()
   const state = !on
     ? "Off"
-    : status?.state === "connected"
-      ? "On · connected"
-      : status?.state === "signed_out"
-        ? "On · signed out"
+    : !account() || status?.state === "signed_out"
+      ? "On · signed out"
+      : status?.state === "connected"
+        ? "On · connected"
         : status?.state === "error"
           ? "On · failing"
           : "On · connecting"
