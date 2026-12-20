@@ -27,6 +27,10 @@ export interface PeerCertificate {
 export interface StreamDescription {
   readonly stream_id: number
   readonly alpn: "path" | "local"
+  /**
+   * The remote endpoint. On a local stream (engine 0.2.0) it is a key the peer makes for each epoch and says nothing
+   * about who it is: identity comes only from `peer`.
+   */
   readonly endpoint_id: string
   readonly dialed: boolean
   readonly path: Route
@@ -68,6 +72,32 @@ export interface Authority {
   readonly public_key: string
 }
 
+/** One of a host's per-epoch local endpoints (engine 0.2.0, DIRECT.md §5.1): what local sessions dial. */
+export interface LocalEndpoint {
+  readonly endpoint_id: string
+  readonly port: number
+  readonly epoch?: number
+  /** False for a replaced endpoint that only finishes its sessions. */
+  readonly accepting?: boolean
+}
+
+/** What `status` says (only the parts CavCode reads). */
+export interface EngineStatus {
+  readonly started: boolean
+  readonly endpoint_id?: string
+  readonly port?: number
+  readonly local?: { readonly configured: boolean; readonly endpoints?: readonly LocalEndpoint[] }
+  readonly advertising?: string | null
+  /** Connection attempts on every endpoint since `start` (engine 0.2.0, "Admission and floods"). */
+  readonly incoming?: {
+    readonly accepted: number
+    readonly retried: number
+    readonly refused: number
+    readonly ignored: number
+    readonly handshakes: number
+  }
+}
+
 export interface LocalConfigured {
   readonly acct: string
   readonly dev: string
@@ -90,7 +120,8 @@ export interface EngineHandlers {
   stream?(stream: EngineStream, description: StreamDescription): void
   /** The endpoint's address changed: new offer material. */
   address?(address: EndpointAddress): void
-  rejected?(event: { endpoint_id?: string; alpn?: string; reason?: string }): void
+  /** A connection the engine refused; `endpoint_id` is null when it was refused before the handshake (0.2.0). */
+  rejected?(event: { endpoint_id?: string | null; alpn?: string; reason?: string }): void
   peerFound?(event: { endpoint_id: string; name: string; dev: string; addrs: readonly string[] }): void
   peerLost?(event: { endpoint_id: string }): void
   error?(event: { code?: string; message?: string }): void
@@ -136,7 +167,7 @@ export class Engine {
   }
 
   status() {
-    return this.transport.request<Record<string, unknown>>("status")
+    return this.transport.request<EngineStatus>("status")
   }
 
   certProof(sessionID: string) {
@@ -149,8 +180,13 @@ export class Engine {
     return this.transport.request<{ entries: number }>("allow", entry)
   }
 
-  disallow(which: { offer: string } | { channel: string } | { endpoint_id: string } | { all: true }) {
-    return this.transport.request<{ removed: number; entries: number }>("disallow", which)
+  /** Removes allowlist entries; with `close_open` (engine 0.2.0) also closes the open path streams they admitted. */
+  disallow(
+    which: ({ offer: string } | { channel: string } | { endpoint_id: string } | { all: true }) & {
+      close_open?: boolean
+    },
+  ) {
+    return this.transport.request<{ removed: number; entries: number; closed?: number }>("disallow", which)
   }
 
   localConfig(config: {
@@ -170,8 +206,9 @@ export class Engine {
     return this.transport.request<{ closed: number }>("local_clear")
   }
 
+  /** Host: advertises the current local endpoint; 0.2.0 also returns that endpoint's id. */
   advertiseStart(input: { name?: string; dev: string }) {
-    return this.transport.request<{ instance: string; port: number }>("advertise_start", input)
+    return this.transport.request<{ instance: string; port: number; endpoint_id?: string }>("advertise_start", input)
   }
 
   advertiseStop() {

@@ -201,7 +201,7 @@ export class RemoteSession implements DirectOwner {
     this.connections.clear()
     this.latest = undefined
     this.context.direct.offers.revoke(this)
-    if (this.relay) this.context.direct.channelClosed(this.relay.id)
+    if (this.relay) this.context.direct.channelClosed(this.relay.id, true)
     this.relay?.close()
     this.relay = undefined
     this.context.closed(this)
