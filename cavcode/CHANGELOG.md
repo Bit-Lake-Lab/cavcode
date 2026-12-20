@@ -1,6 +1,6 @@
 # CavCode releases
 
-## Unreleased
+## 0.2.7
 
 - A turn in which the model calls a tool with the same input three times in a
   row is stopped, with a message saying so, in the interface and in
