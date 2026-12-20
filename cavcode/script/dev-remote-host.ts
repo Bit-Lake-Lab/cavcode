@@ -2,11 +2,14 @@
 // A CavCode host for testing the CavChat apps across devices, without the real account API or any real account:
 // the fake account API and relay (test/fake/cloud.ts) bound where the apps can reach it, a fake model runtime with one
 // small model, CavCode's own server in this process, and the remote host connected to that relay with direct
-// connections on. Everything lives in a throwaway home, removed on exit; nothing touches your CavCode install or its
-// state.
+// connections on. With --engine, the real p2p engine (cavchat-p2p) too: the `iroh` path and local sessions, with
+// certificates the fake API signs with the contract's test authority. Everything lives in a throwaway home, removed on
+// exit; nothing touches your CavCode install or its state.
 //
 //   bun cavcode/script/dev-remote-host.ts [--listen <host:port>] [--advertise <addresses>] [--direct-port <port>]
 //                                         [--no-direct] [--project <dir>] [--name <name>]
+//                                         [--engine [<path>]] [--engine-port <port>] [--iroh-relays <urls>|default]
+//                                         [--no-local]
 //
 // --listen       where the fake API and relay listen (default 127.0.0.1:8787; 0.0.0.0:8787 for phones on the Wi-Fi)
 // --advertise    comma-separated IP addresses the LAN offers list instead of this computer's own: private,
@@ -18,6 +21,13 @@
 //                `adb reverse tcp:<port> tcp:<port>` or reached through 10.0.2.2
 // --no-direct    keep every device on the relay (direct connections off)
 // --project      the project the apps see (default: a new git repository in the throwaway home)
+// --engine       run the p2p engine: the given cavchat-p2p, else CAVCODE_P2P_BIN, else the build p2p.json pins under
+//                CAVCODE_P2P_DIST (default /Volumes/Data/cavcode-dist/p2p). The relay then lists `iroh`, and the apps
+//                must trust the test authority printed as `authority` (never the production one)
+// --engine-port  a fixed UDP port for the engine (IPv4 and IPv6) instead of a random one
+// --iroh-relays  comma-separated iroh relay URLs the relay hands the host, or `default` for iroh's own; without it the
+//                engine runs with no relay at all (direct addresses only, enough on one network or with an emulator)
+// --no-local     no local sessions (they are on by default with --engine)
 //
 // Typical runs:
 //   Android emulator: --advertise 10.0.2.2 --direct-port 8788       app API base http://10.0.2.2:8787
@@ -27,12 +37,15 @@
 //   phone on the Wi-Fi: --listen 0.0.0.0:8787                        app API base printed as `api`
 //
 // It prints one JSON line on stdout with what an app needs (API base URLs, ID token, session id, host id, key and
-// fingerprint), then logs what the host does (devices, paths, path reports) on stderr. Ctrl-C stops it.
+// fingerprint; with --engine also the engine's endpoint id, UDP port and the test authority), then logs what the host
+// does (devices, paths, path reports) on stderr. Ctrl-C stops it.
 import "../test/lib/home"
 import fs from "fs"
 import path from "path"
 import { home, project as scratchProject } from "../test/lib/home"
+import { testAuthority } from "../test/fake/authority"
 import { startFakeCloud } from "../test/fake/cloud"
+import { testSidecar } from "../test/fake/p2p-client"
 import { startFakeMesh } from "../test/fake/mesh"
 import { defaultRouteAddress, fixedAddresses } from "../src/remote/direct/address"
 import { fingerprint, fromBase64url } from "../src/remote/crypto"
@@ -40,6 +53,14 @@ import { fingerprint, fromBase64url } from "../src/remote/crypto"
 function option(name: string) {
   const index = process.argv.indexOf(`--${name}`)
   return index >= 0 ? process.argv[index + 1] : undefined
+}
+
+/** A flag with an optional value: the next argument unless it is another flag. */
+function optional(name: string) {
+  const index = process.argv.indexOf(`--${name}`)
+  if (index < 0) return undefined
+  const next = process.argv[index + 1]
+  return next && !next.startsWith("--") ? next : ""
 }
 
 const listen = option("listen") ?? "127.0.0.1:8787"
@@ -66,6 +87,22 @@ if (advertise && addresses) {
 const directPort = option("direct-port") ? Number(option("direct-port")) : undefined
 if (directPort !== undefined && !(Number.isInteger(directPort) && directPort > 0 && directPort < 65536))
   throw new Error(`bad --direct-port: ${option("direct-port")}`)
+const engineFlag = optional("engine")
+const engine = engineFlag === undefined ? undefined : engineFlag ? path.resolve(engineFlag) : testSidecar()
+if (engineFlag !== undefined && (!engine || !fs.existsSync(engine)))
+  throw new Error("--engine: no cavchat-p2p; give its path, set CAVCODE_P2P_BIN or CAVCODE_P2P_DIST")
+const enginePort = option("engine-port") ? Number(option("engine-port")) : undefined
+if (enginePort !== undefined && !(Number.isInteger(enginePort) && enginePort > 0 && enginePort < 65536))
+  throw new Error(`bad --engine-port: ${option("engine-port")}`)
+const irohRelays = option("iroh-relays")
+const relayList =
+  irohRelays && irohRelays !== "default"
+    ? irohRelays
+        .split(",")
+        .map((url) => url.trim())
+        .filter(Boolean)
+    : []
+const local = !!engine && !process.argv.includes("--no-local")
 
 // Only the connection line goes to stdout, so a script can read it; the server's own logs go to stderr.
 const stdout = (line: string) => process.stdout.write(`${line}\n`)
@@ -75,7 +112,12 @@ const mesh = startFakeMesh({ installed: ["tiny-test"] })
 process.env.CAVCODE_MESH_URL = mesh.url
 process.env.CAVCODE_MESH_TOKEN = mesh.token
 
-const cloud = startFakeCloud({ hostname: listenHost, port: listenPort })
+const cloud = startFakeCloud({
+  hostname: listenHost,
+  port: listenPort,
+  features: engine ? ["path-report", "iroh"] : ["path-report"],
+  irohRelays: relayList,
+})
 const port = new URL(cloud.url).port
 // The host reaches the fake API over loopback whatever address it listens on.
 const loopback = `http://${listenHost.includes(":") ? "[::1]" : "127.0.0.1"}:${port}`
@@ -88,7 +130,7 @@ const { MeshClient } = await import("../src/mesh/client")
 const { RemoteHost } = await import("../src/remote/host")
 const { boot } = await import("../test/lib/server")
 
-const credentials = cloud.session()
+const credentials = cloud.session({ deviceId: "dev_host" })
 AccountStore.write({
   uid: "uid-1",
   email: "ana@example.com",
@@ -96,6 +138,7 @@ AccountStore.write({
   idTokenExpiresAt: Date.now() + 3_600_000,
   refreshToken: credentials.refreshToken,
   sessionId: credentials.sessionId,
+  deviceId: "dev_host",
   apiKey: "test-key",
   signedInAt: Date.now(),
 })
@@ -128,6 +171,14 @@ const host = new RemoteHost({
     ...(addresses ? { addresses: async () => addresses } : {}),
     ...(directPort ? { port: directPort } : {}),
   },
+  // Without --engine none runs, whatever is next to bun. The test authority stands in for the pinned production one.
+  p2p: {
+    binary: engine ?? null,
+    local,
+    noRelays: !!engine && !irohRelays,
+    ...(enginePort ? { port: enginePort } : {}),
+    authorities: [testAuthority],
+  },
 })
 const running = host.run(controller.signal)
 
@@ -141,6 +192,8 @@ let printed = ""
 const announce = async () => {
   const registered = [...cloud.hosts.values()].at(-1)
   if (!registered || registered.id === printed) return
+  // With the engine, wait for its endpoint id, so the line has everything.
+  if (engine && !host.p2p.endpointID) return
   printed = registered.id
   stdout(
     JSON.stringify({
@@ -158,6 +211,15 @@ const announce = async () => {
       direct,
       advertise: addresses?.map((address) => address.host) ?? null,
       direct_port: directPort ?? null,
+      engine: engine
+        ? {
+            endpoint_id: host.p2p.endpointID,
+            port: host.p2p.port,
+            iroh_relays: irohRelays === "default" ? "default" : relayList,
+            local,
+            authority: testAuthority,
+          }
+        : null,
       home,
     }),
   )
