@@ -31,10 +31,10 @@ Installer environment variables: `CAVCODE_INSTALL_DIR` (default
 
 What the installer does: picks the build for the OS and CPU (Apple silicon
 under Rosetta counts as arm64; Windows on Arm gets the x64 build), checks it
-against the release's `SHA256SUMS`, installs `cavcode` and `cavs-mesh` with
-`LICENSE`, `LICENSE.opencode` and `NOTICE` into the install directory, removes
-the macOS download quarantine (Windows: `Unblock-File`), and makes `cavcode`
-a command:
+against the release's `SHA256SUMS`, installs `cavcode`, `cavs-mesh` and
+`cavchat-p2p` with `LICENSE`, `LICENSE.opencode` and `NOTICE` into the install
+directory, removes the macOS download quarantine (Windows: `Unblock-File`),
+and makes `cavcode` a command:
 
 - macOS and Linux: a piped installer cannot change the `PATH` of the terminal
   that runs it, so it links `cavcode` into the first of `~/.local/bin`,
@@ -71,8 +71,9 @@ message).
 | `cavcode models use <id>`                                                      | Make a downloaded model the default                                                                                                                                  |
 | `cavcode models rm <id> [-f]`                                                  | Delete a downloaded model (alias `remove`). It is removed from CavChat too, so it asks first; `--force`/`-f` skips the question (needed without a terminal)          |
 | `cavcode remote on [--direct \| --no-direct]`                                  | Let the CavChat apps of your account reach this computer; run in a project folder, it also offers that project to the apps. `--no-direct` keeps them on the relay    |
+| `cavcode remote on --local \| --no-local`                                      | Turn local sessions on or off ([Local sessions](#local-sessions)); remote access stays on                                                                            |
 | `cavcode remote off`                                                           | Turn remote access off and disconnect every device                                                                                                                   |
-| `cavcode remote status`                                                        | Show remote access, direct connections, this computer's key fingerprint and the connected devices with theirs and their path                                         |
+| `cavcode remote status`                                                        | Show remote access, direct connections, local sessions, the key fingerprint and the connected devices with theirs and their path                                     |
 | `cavcode issue`                                                                | Report a bug, a problem or an idea to Bit Lake Lab Support; asks first ([Reporting an issue](#reporting-an-issue))                                                   |
 | `cavcode upgrade [<version>]`                                                  | Install the latest (or that) release. Alias `update`                                                                                                                 |
 | `cavcode uninstall [--purge] [-f]`                                             | Remove CavCode, keeping sessions, settings and the account unless `--purge`; models always stay (CavChat shares them); `-f` skips the confirmation                   |
@@ -206,12 +207,14 @@ CavChat app shows the same)`: this computer's key, which the app shows in
 
 ## Direct connections
 
-With remote access on, a CavChat app on the same network as this computer
-connects to it directly instead of through the relay, which is faster and
-keeps the relay out of the traffic. The relay still introduces the two sides,
-and the app moves back to it when the direct connection fails; a session
-whose relay drops while it is direct keeps working for up to 10 minutes and
-picks up a new relay connection without a resync.
+With remote access on, a CavChat app connects to this computer directly
+instead of through the relay when it can, which is faster and keeps the relay
+out of the traffic: over the local network, or peer to peer across the
+internet through `cavchat-p2p`, the connection engine installed next to
+`cavcode`. The relay still introduces the two sides, and the app moves back to
+it when the direct connection fails; a session whose relay drops while it is
+direct keeps working for up to 10 minutes and picks up a new relay connection
+without a resync.
 
 - Only an app signed in to the same account can connect: the app receives a
   one-time secret through the encrypted relay channel and must prove it on
@@ -222,14 +225,44 @@ picks up a new relay connection without a resync.
   only while an app is setting up a direct connection, and only takes
   connections from private networks. A firewall may ask to allow it the
   first time.
+- Peer to peer, the engine lets in only the device the app announced through
+  the relay, once per offer, and the connection carries the session only
+  while it is really direct: when it can only go through an iroh relay, the
+  session stays on (or goes back to) CavChat's relay. The engine's key is
+  this computer's device identity, kept in the state directory and forgotten
+  on sign-out.
 - `cavcode remote status` shows each device's path under `PATH`: `relay`,
-  `direct · this network`, or `… · relay lost, waiting` while it waits for
-  the relay. `/remote` shows the same next to each device.
+  `direct · this network`, `direct · internet`, `local · without the relay`
+  (below), or `… · relay lost, waiting` while it waits for the relay.
+  `/remote` shows the same next to each device.
 - Direct connections are on by default. `cavcode remote on --no-direct` turns
   them off (devices on a direct connection move back to the relay without
   dropping anything) and `cavcode remote on --direct` turns them on again;
   both keep remote access on. `CAVCODE_REMOTE_DIRECT=0` keeps them off
   whatever the setting says.
+
+### Local sessions
+
+With remote access on, the apps of your account on the same network also find
+this computer by themselves and use it without the relay at all, so they keep
+working when the internet or the relay is down.
+
+- Online, CavCode gets a device certificate for this computer from your
+  account (renewed a few days before it expires) and keeps it in the state
+  directory; the apps hold their own. Both sides check that the other's
+  certificate is valid and of the same account before anything else, so a
+  device of another account can neither find the computer nor connect.
+- Signing out on a device, or removing it from the account, ends its local
+  sessions within 10 minutes of this computer being online; signing out here
+  ends them all and forgets the certificate.
+- The status shows `Local sessions: on, found by the apps on this network`
+  once the computer is announced, and each such device with the path
+  `local · without the relay`. They count toward the 8 devices a computer
+  takes at once.
+- Local sessions are on by default. `cavcode remote on --no-local` turns
+  them off (and ends those running) and `cavcode remote on --local` turns
+  them on again; both keep remote access on. `CAVCODE_REMOTE_LOCAL=0` keeps
+  them off whatever the setting says.
 
 ## Settings
 
@@ -244,6 +277,7 @@ editing by hand:
 | `remote.enabled` | `cavcode remote on/off`, `/remote`                                                                               |
 | `remote.name`    | not set by any command in 0.2.0; when present, the name the apps show for this computer (default: the host name) |
 | `remote.direct`  | `cavcode remote on --direct/--no-direct`; `false` keeps the apps on the relay (default: direct connections on)   |
+| `remote.local`   | `cavcode remote on --local/--no-local`; `false` turns local sessions off (default: on)                           |
 
 The shared models folder may hold a `config.json` written by hand or by a setup
 script: `{"source": "<url>"}` makes both CavCode and CavChat download models
@@ -286,6 +320,8 @@ Answering "always" in the interface does the same for that folder.
 | `CAVCODE_MODELS_DIR`             | Older name of `CAVCHAT_RUNTIME_DIR`, still read; `CAVCHAT_RUNTIME_DIR` wins when both are set     |
 | `CAVCODE_REMOTE=0`               | Keeps remote access off whatever the setting says                                                 |
 | `CAVCODE_REMOTE_DIRECT=0`        | Keeps direct connections off (every device on the relay) whatever the setting says                |
+| `CAVCODE_REMOTE_LOCAL=0`         | Keeps local sessions off whatever the setting says                                                |
+| `CAVCODE_P2P_BIN`                | The connection engine to run instead of the `cavchat-p2p` next to `cavcode` (development)         |
 | `CAVCODE_DISABLE_UPDATE_CHECK=1` | No "new version" notice                                                                           |
 | `CAVCODE_INSTALL_DIR`            | Install directory for the installer and `cavcode upgrade`                                         |
 
@@ -326,5 +362,5 @@ Answering "always" in the interface does the same for that folder.
 
 0.2.3 has no publisher certificates. macOS binaries are signed ad hoc and not
 notarized (the installer removes the quarantine; unpacking by hand needs
-`xattr -d com.apple.quarantine cavcode cavs-mesh`). Windows binaries are
+`xattr -d com.apple.quarantine cavcode cavs-mesh cavchat-p2p`). Windows binaries are
 unsigned (the installer unblocks them; SmartScreen may still ask).

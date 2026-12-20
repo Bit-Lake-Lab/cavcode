@@ -92,11 +92,25 @@ differ (runtime folder, catalog file, API level, events).
      connections that prove a one-time secret sent through the relay channel. On by default;
      `cavcode remote on --no-direct` or `CAVCODE_REMOTE_DIRECT=0` turns it
      off.
+   - The same offers can carry an **`iroh` path** (DIRECT.md §4): a peer to
+     peer connection through the `cavchat-p2p` engine, a sidecar driven over
+     stdin/stdout (`src/remote/p2p/`). The engine admits only the endpoint
+     the client announced, once per offer, and the host uses the connection
+     only while its route is direct.
+   - **Local sessions** (`cavcode/local/1`, DIRECT.md §5) let apps of the
+     same account on the network use the computer with no relay: device
+     certificates from the account API (authority pinned in the code),
+     revocations every 10 minutes, DNS-SD readable only by the account. On by
+     default; `cavcode remote on --no-local` or `CAVCODE_REMOTE_LOCAL=0` turns
+     them off.
    - The protocol the app follows is in `cavcode/docs/remote-api.md`.
 9. **Release.**
    - All 5 targets are cross-compiled from this Mac with Bun.
    - `cavs-mesh` is bundled, pinned in `cavcode/mesh.json` and updated with
      `cavcode/script/bump-mesh.ts`.
+   - `cavchat-p2p` is bundled the same way, pinned in `cavcode/p2p.json` and
+     updated with `cavcode/script/bump-p2p.ts` (builds under
+     `CAVCODE_P2P_DIST`, default `/Volumes/Data/cavcode-dist/p2p`).
    - Assets go to R2 through `cavchatctl`.
    - Upgrades use our own `Updater.Service`. Install scripts install into
      `~/.cavcode/bin`.
@@ -329,6 +343,7 @@ cavcode/                         workspace package @cavcode/cavcode (deps: works
   UPSTREAM                       last merged upstream tag
   prune.txt                      paths deleted from upstream
   mesh.json                      pinned cavs-mesh (version, commit, sha256 per target, signing key)
+  p2p.json                       pinned cavchat-p2p (version, commit, sha256 per target)
   src/
     hooks/                       the only modules upstream files import (H2, H3, H5, H6, H7)
       plugins.ts                 CavcodePlugins.pre/post: built-in allowlist + our server plugins
@@ -340,7 +355,9 @@ cavcode/                         workspace package @cavcode/cavcode (deps: works
     provider/                    the `cavs` provider plugin
     account/                     CavChat integration (device link, Identity Toolkit, refresh, heartbeat), API client
     remote/                      relay socket, sessions, cavcode-remote/1 crypto, tunnel, route allowlist
-      direct/                    cavcode-path/1: offers, LAN listener, handshake, frames, path switching
+      direct/                    cavcode-path/1: offers, LAN listener, iroh path, handshake, frames, path switching
+      p2p/                       cavchat-p2p sidecar: process, typed commands, streams, device key, certificates
+      local/                     cavcode/local/1 sessions: length-prefixed messages, path.info, tunnel
     updater/                     Updater.Service for our release API
     tui/                         TUI plugins: /download, /remote, /issue, first-run, status slot, account notices
     cli/                         models, login/logout/whoami, remote, issue, upgrade/uninstall handlers
@@ -351,7 +368,7 @@ cavcode/                         workspace package @cavcode/cavcode (deps: works
     overrides/                   modules swapped at bundle time (empty models catalog, parsers config)
     rewrites.ts, brand.lock      bundle-time string rewrites + reviewed lock
     hosts.lock                   reviewed URL hosts in the compiled binary
-  script/                        sync-upstream.sh, bump-mesh.ts, release.ts, check-*.ts, egress-docker.sh,
+  script/                        sync-upstream.sh, bump-mesh.ts, bump-p2p.ts, release.ts, check-*.ts, egress-docker.sh,
                                  dev-remote-host.ts (a host on a fake relay, for testing the apps)
   install/                       install.sh, install.ps1 (served by the website)
   test/                          bun tests + fakes (fake mesh, fake cloud/relay, remote test client)
@@ -366,8 +383,8 @@ NOTICE                           credit + third-party notices (root, new file; n
   hook modules must not import `plugin/internal.ts`.
 - Our package has **no third-party npm dependencies**. Bun gives us `fetch`,
   `WebSocket` with headers, `crypto.subtle` (ECDH P-256, HKDF, AES-GCM) and
-  `Bun.spawn`. So updating our own dependencies is only `bump-mesh` and the
-  contract.
+  `Bun.spawn`. So updating our own dependencies is only `bump-mesh`,
+  `bump-p2p` and the contract.
 
 ### 2.1 Why each hook can't be an extension point
 
