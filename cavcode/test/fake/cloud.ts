@@ -15,6 +15,11 @@ export interface FakeHost {
   readonly public_key: string
   readonly project?: string
   readonly app_version?: string
+  /** The device of the account session the host registered with: the same after a re-registration under a new id. */
+  readonly device_id: string | null
+  readonly device_name: string | null
+  readonly platform: string | null
+  readonly connected_at: string
   readonly socket: Socket
   readonly registerHeaders: Record<string, string>
 }
@@ -137,12 +142,17 @@ export function startFakeCloud(options: FakeCloudOptions = {}): FakeCloud {
           return void ws.close(4400, "bad register")
         const id = `rh_${++serial}`
         ws.data.hostID = id
+        const owner = sessions.get(ws.data.session)
         hosts.set(id, {
           id,
           name: message.name,
           public_key: message.public_key,
           project: message.project,
           app_version: message.app_version,
+          device_id: owner?.device?.id ?? owner?.deviceId ?? null,
+          device_name: owner?.device?.name ?? null,
+          platform: owner?.device?.platform ?? null,
+          connected_at: new Date().toISOString(),
           socket: ws,
           registerHeaders: {},
         })
@@ -348,7 +358,11 @@ export function startFakeCloud(options: FakeCloudOptions = {}): FakeCloud {
             id: host.id,
             name: host.name,
             project: host.project ?? null,
+            device_id: host.device_id,
+            device_name: host.device_name,
+            platform: host.platform,
             app_version: host.app_version ?? null,
+            connected_at: host.connected_at,
             public_key: host.public_key,
           })),
         })
