@@ -1,6 +1,6 @@
 # CavCode releases
 
-## Unreleased
+## 0.2.4
 
 - Peer-to-peer connections: a CavChat app that is not on the same network can
   now connect to this computer directly across the internet, through the
