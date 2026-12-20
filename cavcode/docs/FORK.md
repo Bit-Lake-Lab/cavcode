@@ -110,7 +110,12 @@ differ (runtime folder, catalog file, API level, events).
      `cavcode/script/bump-mesh.ts`.
    - `cavchat-p2p` is bundled the same way, pinned in `cavcode/p2p.json` and
      updated with `cavcode/script/bump-p2p.ts` (builds under
-     `CAVCODE_P2P_DIST`, default `/Volumes/Data/cavcode-dist/p2p`).
+     `CAVCODE_P2P_DIST`, default `/Volumes/Data/cavcode-dist/p2p`; every
+     binary must be listed in the build's `SHA256SUMS`). The release refuses
+     an engine older than 0.2.0 and one whose `--version` differs from the
+     pin, and signs it on macOS with the hardened runtime and no
+     entitlements. A built CavCode runs only the engine next to it whose hash
+     matches the pin, and ignores `CAVCODE_P2P_BIN`.
    - Assets go to R2 through `cavchatctl`.
    - Upgrades use our own `Updater.Service`. Install scripts install into
      `~/.cavcode/bin`.

@@ -1,6 +1,8 @@
 // One app on a local session (DIRECT.md §5.4): connected through the p2p engine on `cavcode/local/1` without the relay,
-// after the engine checked both certificates (same account, not revoked, the client's key is its endpoint). Then
-// `path.info` both ways and the same tunnel as on a relay channel: the same allowlist, limits and requests.
+// after the engine checked both certificates (same account, not revoked, bound to the connection by the device key).
+// Who the peer is comes only from its verified certificate (`peer`): the stream's endpoint id is a key the app makes
+// for each epoch. Then `path.info` both ways and the same tunnel as on a relay channel: the same allowlist, limits and
+// requests.
 import type { Checks } from "../allowlist"
 import type { Clock, Timer } from "../direct/clock"
 import { closeCodes, kinds, type Message, type Timing, version } from "../direct/protocol"

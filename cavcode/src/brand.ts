@@ -10,6 +10,8 @@ const env = (name: string) => process.env[name]?.trim() || undefined
 
 export const Brand = {
   name: "CavCode",
+  /** A compiled release binary: it reads none of the development overrides (other servers, other binaries). */
+  built,
   binary: process.platform === "win32" ? "cavcode.exe" : "cavcode",
   /** The CavCode version: the build's version, or the package version when run from source. */
   version: typeof OPENCODE_VERSION === "string" && OPENCODE_VERSION !== "local" ? OPENCODE_VERSION : pkg.version,

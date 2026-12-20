@@ -433,11 +433,14 @@ export class RemoteHost {
 
   /**
    * A local session the engine admitted after checking both certificates (DIRECT.md §5.4): counted with the relay's
-   * clients, at most 8 in all; one more is refused with close code 6.
+   * clients, at most 8 in all; one more is refused with close code 6. The engine already checked the peer's account
+   * and role; they are checked here again against the certificate the engine holds, in case it ever did not.
    */
   private acceptLocal(stream: EngineStream, description: StreamDescription) {
-    if (!description.peer || this.sessions.size + this.locals.size >= maxClients)
-      return stream.destroy(closeCodes.limit)
+    const peer = description.peer
+    if (!peer || peer.role !== "client" || !this.p2p.account || peer.acct !== this.p2p.account)
+      return stream.destroy(closeCodes.certificate)
+    if (this.sessions.size + this.locals.size >= maxClients) return stream.destroy(closeCodes.limit)
     const session = new LocalSession(
       {
         local: this.local,
@@ -456,7 +459,7 @@ export class RemoteHost {
         },
       },
       stream,
-      description.peer,
+      peer,
     )
     this.locals.add(session)
     session.start()
