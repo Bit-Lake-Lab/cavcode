@@ -22,4 +22,6 @@ delete process.env.CAVCODE_API_URL
 
 export const project = path.join(home, "project")
 fs.mkdirSync(project, { recursive: true })
-Bun.spawnSync(["git", "init", "-q"], { cwd: project })
+/** Whether git is on PATH; without it the scratch project is a plain folder (spawning a missing git would throw). */
+export const hasGit = Bun.which("git") !== null
+if (hasGit) Bun.spawnSync(["git", "init", "-q"], { cwd: project })
