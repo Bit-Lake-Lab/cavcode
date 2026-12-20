@@ -548,7 +548,7 @@ but with a dynamic endpoint:
   tests:**
   1. Read `<runtime>/serve.json` (`{pid,url,token,version,api,importer,features}`;
      no `api` counts as 0, no `features` as none). If `GET {url}/health`
-     returns `ok`, apply the API rule (step 3).
+     returns `ok`, apply the runtime rule (step 3).
   2. Otherwise spawn `cavs-mesh` from `dirname(process.execPath)`, detached,
      with the flags of MODELS.md §3, the same CavChat uses:
      `serve --source <source> --data-dir <runtime> --state-file <runtime>/serve.json --listen 127.0.0.1:0 --api-token <32 random bytes> --require "signed-by <pinned key>" --catalog-key cavchat/catalog.json --idle-exit 900 [--catalog <catalog>]`.
@@ -560,20 +560,26 @@ but with a dynamic endpoint:
      serve, signature checked against the pinned hub key). Wait for a fresh
      healthy state file (60 s): a second `serve` may have found a live one and
      exited 0.
-  3. **API rule** (MODELS.md §3), replacing 0.1.0's version equality; the API
-     level and the features decide, never the version. The live runtime has
-     `api` > `mesh.json`'s `api`, or the same `api` and every feature of
-     `mesh.json`'s `features` (the pinned binary's): use it whatever its
-     version (never downgrade). Lower `api`, or the same `api` without one of
-     the features (`sources`: a serve from before model sources, CavChat's or
-     CavCode 0.2.5's), and idle: stop it and spawn ours. Lower and busy: use
-     it for what it supports (its catalog, its phase names; no licence route),
-     and check again after 30 s. The state file says it is older; its
-     `/v1/status` (`api`, `features`) confirms it before it is stopped. Idle =
-     `GET /v1/status` has no `pulls`, `loading` is null, and `streams` (api 1)
-     is 0; events subscribers are not counted. Both apps pin the same binary,
-     so they never replace each other. If the runtime CavCode just spawned
-     reports less than `mesh.json` says (a wrong pin), that process stops
+  3. **Runtime rule** (MODELS.md §3), replacing 0.1.0's version equality: the
+     API level first, then the features, then the version. The live runtime
+     has `api` > `mesh.json`'s `api`: use it whatever its features and version
+     (never downgrade). Lower `api`, or the same `api` without one of
+     `mesh.json`'s `features` (`sources`: a serve from before model sources,
+     CavChat's or CavCode 0.2.5's), or the same `api`, every feature and an
+     older `version` than `mesh.json`'s (compared as semver, a pre-release
+     before its release; a version that does not parse is never older), and
+     idle: stop it and spawn ours, so the engine fixes CavCode ships reach the
+     user without waiting for an idle exit. The same or a newer version: use
+     it, so an older CavCode uses a newer serve and two apps never take turns
+     replacing it. Older and busy: use it for what it supports (its catalog,
+     its phase names; no licence route), and check again after 30 s. The
+     state file says it is older; its `/v1/status` (`api`, `features`,
+     `version`) confirms it before it is stopped. Idle = `GET /v1/status` has
+     no `pulls`, `loading` is null, and `streams` (api 1) is 0; events
+     subscribers are not counted. The rule runs every time CavCode attaches to
+     the runtime: at start and on every request (each goes through `ensure`);
+     following the events never replaces it. If the runtime CavCode just
+     spawned is older than `mesh.json` says (a wrong pin), that process stops
      replacing runtimes, so it never restarts them on every request.
   4. The signing key is **pinned in `mesh.json`** and never read from the
      catalog.
@@ -1128,11 +1134,11 @@ company's ticket desk, through its widget endpoint
 
 ```json
 {
-  "version": "0.8.1",
+  "version": "0.9.0",
   "commit": "<cavs-mesh commit>",
   "api": 1,
   "importer": 1,
-  "features": ["sources"],
+  "features": ["sources", "range-install"],
   "hub": "https://cavchat-models.bitlakelab.com",
   "catalog_key": "cavchat/catalog.json",
   "signing_key": "<hub key id>",
@@ -1160,8 +1166,9 @@ company's ticket desk, through its widget endpoint
 The release reads only `mesh.json` and refuses mismatched hashes. `api` is the
 API level the pinned binary serves (MODELS.md §3) and the lowest CavCode uses;
 `features` (SOURCES.md §6) are what CavCode requires of a runtime of that level
-before it uses it rather than replacing it when idle (§3.3); `importer` is the
-pinned binary's importer version. `bump-mesh` reads the three from the ready
+before it uses it rather than replacing it when idle (§3.3); `version` is the
+oldest engine CavCode uses at that level with those features (an older one is
+replaced when idle, §3.3); `importer` is the pinned binary's importer version. `bump-mesh` reads the three from the ready
 line of a short `serve` on an empty folder (no `api` means 0, no `features`
 none). It keeps `hub`, `catalog_key` and `signing_key` as they are: the hub is
 only for `--catalog hub` and `cavsdb` sources since catalog v5.

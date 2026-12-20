@@ -20,6 +20,8 @@ export const Tuning = {
   api: MeshConfig.api,
   /** The features of the runtime CavCode starts: the pinned one's (the tests set their fake's). */
   features: MeshConfig.features,
+  /** The version of the runtime CavCode starts: the pinned one's (the tests set their fake's). */
+  version: MeshConfig.version as string,
   /** How long CavCode keeps using an older runtime that was busy before it checks again whether it can replace it. */
   upgradeRetryMs: 30_000,
 }
@@ -213,9 +215,8 @@ async function start(): Promise<Endpoint> {
     const state = readState()
     const fresh = fs.existsSync(Paths.runtimeState) && fs.statSync(Paths.runtimeState).mtimeMs !== before
     if (state && (fresh || exited === 0) && (await healthy(state))) {
-      // The pinned runtime serves less than mesh.json says: replacing older runtimes would only restart them.
-      if (state.pid === child.pid && ((state.api ?? 0) < Tuning.api || !has(state, ...Tuning.features)))
-        belowPinned = true
+      // The pinned runtime is older than mesh.json says: replacing older runtimes would only restart them.
+      if (state.pid === child.pid && older(state)) belowPinned = true
       return state
     }
     // A second runtime finds the live one, prints its address and exits 0; anything else is a failure.
@@ -228,24 +229,56 @@ async function start(): Promise<Endpoint> {
 let retryUpgradeAt = 0
 let belowPinned = false
 
-/** Older than the pinned runtime: below its API level, or at it without one of its features. Never a higher level. */
-export function older(live: Pick<Endpoint, "api" | "features">) {
-  const api = live.api ?? 0
-  return api < Tuning.api || (api === Tuning.api && !has(live, ...Tuning.features))
+/** A semver version's parts, or undefined when it does not parse (`v` prefix and build metadata allowed). */
+export function semver(version: string | undefined) {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(version?.trim() ?? "")
+  if (!match) return undefined
+  return { core: [Number(match[1]), Number(match[2]), Number(match[3])], pre: match[4]?.split(".") ?? [] }
+}
+
+/** Below `than` by semver precedence. False when either version does not parse: such a runtime is never replaced. */
+export function olderVersion(version: string | undefined, than: string | undefined) {
+  const a = semver(version)
+  const b = semver(than)
+  if (!a || !b) return false
+  for (let index = 0; index < 3; index++) if (a.core[index] !== b.core[index]) return a.core[index]! < b.core[index]!
+  // A pre-release comes before its release; two pre-releases compare identifier by identifier.
+  if (!a.pre.length || !b.pre.length) return a.pre.length > 0 && b.pre.length === 0
+  for (let index = 0; index < Math.min(a.pre.length, b.pre.length); index++) {
+    const [x, y] = [a.pre[index]!, b.pre[index]!]
+    if (x === y) continue
+    const [nx, ny] = [/^\d+$/.test(x), /^\d+$/.test(y)]
+    if (nx && ny) return Number(x) < Number(y)
+    if (nx !== ny) return nx
+    return x < y
+  }
+  return a.pre.length < b.pre.length
 }
 
 /**
- * The API rule of MODELS.md §3, with SOURCES.md §6's features; never the version. A runtime with the level and the
- * features of the pinned one, or a higher level, is used whatever its version: never downgrade. An older one (CavChat's
- * from before model sources) is replaced by the pinned one only when it is idle; a busy one is used for what it
- * supports and checked again later.
+ * Older than the pinned runtime (MODELS.md §3): below its API level; at it without one of its features; or at it with
+ * every feature but an older version. Never a higher level, nor a version that does not parse.
+ */
+export function older(live: Pick<Endpoint, "api" | "features" | "version">) {
+  const api = live.api ?? 0
+  if (api !== Tuning.api) return api < Tuning.api
+  return !has(live, ...Tuning.features) || olderVersion(live.version, Tuning.version)
+}
+
+/**
+ * The rule of MODELS.md §3, with SOURCES.md §6's features and the version: a runtime with a higher API level, or with
+ * the level and the features of the pinned one and the same or a newer version, is used: never downgrade. An older one
+ * (CavChat's from before model sources, or an engine older than the one CavCode ships) is replaced by the pinned one
+ * only when it is idle; a busy one is used for what it supports and checked again later. CavCode checks whenever it
+ * attaches to the runtime: at start and on every reconnect, since each request goes through `ensure`.
  */
 async function replaceable(live: Endpoint) {
   if (!older(live) || belowPinned) return false
   if (Date.now() < retryUpgradeAt) return false
-  // The state file said older; `/v1/status` has the last word on the level and the features (MODELS.md §3).
+  // The state file said older; `/v1/status` has the last word on the level, the features and the version (MODELS.md §3).
   const now = await liveStatus(live)
-  if (now && !older({ api: now.api ?? 0, features: now.features ?? [] })) return false
+  if (now && !older({ api: now.api ?? 0, features: now.features ?? [], version: now.version ?? live.version }))
+    return false
   if (now && isIdle(now)) return true
   retryUpgradeAt = Date.now() + Tuning.upgradeRetryMs
   return false

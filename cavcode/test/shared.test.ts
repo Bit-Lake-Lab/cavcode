@@ -17,7 +17,8 @@ const { Mesh, Tuning } = await import("../src/mesh/ensure")
 const { MeshClient } = await import("../src/mesh/client")
 const { MeshEvents, Tuning: EventTuning } = await import("../src/mesh/events")
 const { Paths } = await import("../src/paths")
-// The fake runtime CavCode starts here serves API level 1, the level the shared store needs, with model sources.
+// The fake runtime CavCode starts here serves API level 1, the level the shared store needs, with model sources, and
+// reports the pinned version.
 Tuning.api = 1
 Tuning.features = ["sources"]
 Tuning.upgradeRetryMs = 1_500
@@ -83,10 +84,53 @@ test("idle means no download, no model loading and no work in progress", () => {
   expect(Mesh.isIdle({ pulls: [], loading: null, streams: 1 })).toBe(false)
 })
 
-test("a runtime with the API level CavCode needs is used whatever its version", async () => {
+test("versions compare as semver; one that does not parse is never older", () => {
+  expect(Mesh.olderVersion("0.8.1", "0.9.0")).toBe(true)
+  expect(Mesh.olderVersion("v0.8.1", "0.9.0")).toBe(true)
+  expect(Mesh.olderVersion("0.9.0", "0.10.0")).toBe(true)
+  expect(Mesh.olderVersion("0.9.0", "0.9.0")).toBe(false)
+  expect(Mesh.olderVersion("0.10.0", "0.9.0")).toBe(false)
+  expect(Mesh.olderVersion("0.9.0+build.7", "0.9.0")).toBe(false)
+  // A pre-release comes before its release; numeric identifiers compare as numbers.
+  expect(Mesh.olderVersion("0.9.0-rc.1", "0.9.0")).toBe(true)
+  expect(Mesh.olderVersion("0.9.0", "0.9.0-rc.1")).toBe(false)
+  expect(Mesh.olderVersion("0.9.0-rc.2", "0.9.0-rc.10")).toBe(true)
+  for (const version of ["dev", "", "0.9", undefined]) expect(Mesh.olderVersion(version, "0.9.0")).toBe(false)
+  expect(Mesh.olderVersion("0.8.1", "unknown")).toBe(false)
+  // The rule: level first, then features, then the version, only at the pinned level with every feature.
+  expect(Mesh.older({ api: 1, features: ["sources"], version: "0.0.1" })).toBe(true)
+  expect(Mesh.older({ api: 1, features: ["sources"], version: Tuning.version })).toBe(false)
+  expect(Mesh.older({ api: 2, features: [], version: "0.0.1" })).toBe(false)
+})
+
+test("a runtime with CavCode's level and features is used when its version is the same, newer or unreadable", async () => {
+  for (const version of [Tuning.version, "99.0.0", "dev-build"]) {
+    const runtime = await other({ FAKE_MESH_API: "1", FAKE_MESH_VERSION: version })
+    expect((await Mesh.ensure()).pid).toBe(runtime.pid)
+    runtime.kill()
+    await until(async () => !(await fetch(`${runtime.url}/health`).catch(() => undefined))?.ok, "it to stop")
+    fs.rmSync(Paths.runtimeState, { force: true })
+  }
+})
+
+test("an idle runtime with an older engine version is replaced by CavCode's own", async () => {
   const runtime = await other({ FAKE_MESH_API: "1", FAKE_MESH_VERSION: "0.0.1" })
+  const endpoint = await Mesh.ensure()
+  expect(endpoint.pid).not.toBe(runtime.pid)
+  expect(endpoint.version).toBe(Tuning.version)
+  await until(async () => !(await fetch(`${runtime.url}/health`).catch(() => undefined))?.ok, "the old runtime to stop")
+})
+
+test("a busy runtime with an older engine version is used as it is, and replaced once it is idle", async () => {
+  const runtime = await other({ FAKE_MESH_API: "1", FAKE_MESH_VERSION: "0.0.1", FAKE_MESH_BUSY: "1" })
   expect((await Mesh.ensure()).pid).toBe(runtime.pid)
-  runtime.kill()
+  await fetch(`${runtime.url}/_fake/busy`, { method: "POST", body: JSON.stringify({ busy: false }) })
+  // Checked again on the next attach once the retry delay has passed.
+  expect((await Mesh.ensure()).pid).toBe(runtime.pid)
+  await Bun.sleep(Tuning.upgradeRetryMs + 50)
+  const replaced = await Mesh.ensure()
+  expect(replaced.pid).not.toBe(runtime.pid)
+  expect(replaced.version).toBe(Tuning.version)
 })
 
 test("a newer runtime is never downgraded", async () => {

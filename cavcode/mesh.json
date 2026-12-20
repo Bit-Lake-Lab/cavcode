@@ -1,37 +1,37 @@
 {
-  "version": "0.8.1",
-  "commit": "bb5af19",
+  "version": "0.9.0",
+  "commit": "f610aa3",
   "api": 1,
   "importer": 1,
-  "features": ["sources"],
+  "features": ["sources", "range-install"],
   "hub": "https://cavchat-models.bitlakelab.com",
   "catalog_key": "cavchat/catalog.json",
   "signing_key": "d95b26a0d020f7c6bd71959bbaa08a28b90fbb3fabb1e9a18c8e1e48e4edb57c",
   "targets": {
     "darwin-arm64": {
       "file": "darwin-arm64/cavs-mesh",
-      "sha256": "05314d12b8220ba893e312ec377516ae06b0e6f35a7acb91f2fce72dd1ecb61e",
-      "size": 61088272
+      "sha256": "58c7d4a9e8218068780f8a3be4a39810ca71fe6da844ddf15a740d0a1c25df7d",
+      "size": 61261664
     },
     "darwin-x64": {
       "file": "darwin-x64/cavs-mesh",
-      "sha256": "01a157613f894d651c48df4373e679e87a5a1e1fd4c3cbe33e8a31f453d3c432",
-      "size": 67628840
+      "sha256": "3ef2a75490b013e1ee5d1472a80b022ab2ad8550e7037462af60a11c97a31d28",
+      "size": 67803352
     },
     "linux-x64": {
       "file": "linux-x64/cavs-mesh",
-      "sha256": "3e5a3ee82a4c60f8061415be883eeb6d2182111730c03074d29ba46a639825f0",
-      "size": 62586192
+      "sha256": "b7c358708394365d48f3e845dd8b8eb2449435ad0ff454aa64213c08881c8e3d",
+      "size": 62750320
     },
     "linux-arm64": {
       "file": "linux-arm64/cavs-mesh",
-      "sha256": "4efca47c316c2f9b575641889018ac57c89bb04c6657ec9d299aeee4fe705bbd",
-      "size": 54191848
+      "sha256": "e510441aa59c1572c66eb4773641883acafe2a3dfdae30c94d4f171ce1c71095",
+      "size": 54318904
     },
     "windows-x64": {
       "file": "windows-x64/cavs-mesh.exe",
-      "sha256": "d56f3d0ebf65ab72a046fa9fd0d61f5ea4b536cb79dc682d0109db1a8ef983d8",
-      "size": 105748992
+      "sha256": "9ce9f5b6594c22f7dd42d23f820fe05f8945a25b2aef2e03fba350fc3fcf8f44",
+      "size": 105954304
     }
   }
 }
