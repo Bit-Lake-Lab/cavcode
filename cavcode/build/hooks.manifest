@@ -19,3 +19,4 @@ packages/core/src/permission.ts	2
 packages/tui/src/editor.ts	2
 packages/core/src/shell/permissions.ts	3
 packages/tui/src/component/logo.tsx	2
+packages/cli/src/run/noninteractive.ts	2

@@ -1,5 +1,15 @@
 # CavCode releases
 
+## Unreleased
+
+- A turn in which the model calls a tool with the same input three times in a
+  row is stopped, with a message saying so, in the interface and in
+  `cavcode run`; before, a small model could repeat the call for minutes.
+- The model is told that file paths are relative to the project folder, and
+  when `cavcode run` refuses a path outside the project, the model is told
+  where it may write. Small models now create files in the project rather
+  than at the root of the disk.
+
 ## 0.2.6
 
 - Models come from their publishers: the model list is CavChat's catalog, and
