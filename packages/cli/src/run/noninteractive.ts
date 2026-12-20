@@ -16,6 +16,7 @@ import { SessionMessage } from "@opencode/schema/session-message"
 import { EOL } from "node:os"
 import { toolOutputText, type MiniToolPart } from "@opencode/tui/mini/tool"
 import { UI } from "./ui"
+import { CavcodeRun } from "@cavcode/cavcode/hooks/run" // cavcode:
 
 type Input = {
   client: OpenCodeClient
@@ -107,7 +108,7 @@ export async function runNonInteractivePrompt(input: Input) {
         sessionID: request.sessionID,
         requestID: request.id,
         decision: approve ? "once" : "reject",
-        ...(approve ? {} : { message: PERMISSION_REJECTED_FEEDBACK }),
+        ...(approve ? {} : { message: CavcodeRun.refusal(request, input.location.directory) ?? PERMISSION_REJECTED_FEEDBACK }), // cavcode: says where to write
       })
       .catch(() => {})
   }

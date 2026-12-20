@@ -4,6 +4,8 @@ import type { PluginInternal } from "@opencode/core/plugin/internal"
 import { keep } from "../lock/plugins"
 import { locked } from "../lock/switch"
 import { LockPlugin } from "../plugins/lock"
+import { LoopPlugin } from "../plugins/loop"
+import { PathsPlugin } from "../plugins/paths"
 import { ProviderPlugin } from "../plugins/provider"
 import { SkillsPlugin } from "../plugins/skills"
 
@@ -23,6 +25,6 @@ function filter(upstream: readonly Builtin[]) {
 
 export const CavcodePlugins = {
   pre: (upstream: readonly Builtin[]): readonly Builtin[] =>
-    locked ? [LockPlugin, ...filter(upstream), ProviderPlugin, SkillsPlugin] : upstream,
+    locked ? [LockPlugin, ...filter(upstream), ProviderPlugin, SkillsPlugin, LoopPlugin, PathsPlugin] : upstream,
   post: (upstream: readonly Builtin[]): readonly Builtin[] => (locked ? filter(upstream) : upstream),
 }
