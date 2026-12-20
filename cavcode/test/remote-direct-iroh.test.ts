@@ -4,10 +4,21 @@
 import { expect, test } from "bun:test"
 import { connectionKeys, randomBytes } from "../src/remote/direct/keys"
 import { FrameSealer } from "../src/remote/direct/frames"
-import { IrohPath, type IrohEngine } from "../src/remote/direct/iroh"
+import { IrohPath, type IrohEngine, offerableAddresses } from "../src/remote/direct/iroh"
+import { socketHost, virtualAddresses } from "../src/remote/direct/address"
 import { OfferRegistry, type OfferOwner } from "../src/remote/direct/offers"
 import { encodePathPreamble } from "../src/remote/direct/preamble"
 import { FakeClock, settle, streamPair } from "./lib/direct"
+
+const info = (address: string, family: "IPv4" | "IPv6" = "IPv4") =>
+  ({ address, family, internal: false, netmask: "", mac: "", cidr: null }) as never
+
+/** A Windows laptop with WSL and Docker: its Wi-Fi, and the virtual switches only it can reach. */
+const windowsInterfaces = {
+  "Wi-Fi": [info("192.168.0.62"), info("fd00::1", "IPv6")],
+  "vEthernet (WSL (Hyper-V firewall))": [info("172.23.224.1")],
+  docker0: [info("172.17.0.1")],
+}
 
 interface Owner extends OfferOwner {
   readonly channel: string
@@ -21,7 +32,7 @@ function iroh() {
     addr: async () => ({
       endpoint_id: "e".repeat(64),
       relay_url: null,
-      direct_addrs: ["192.168.0.62:4242", "[fe80::1]:4242", "[fd00::1]:4242"],
+      direct_addrs: ["192.168.0.62:4242", "172.23.224.1:4242", "[fe80::1]:4242", "[fd00::1]:4242", "172.17.0.1:4242"],
     }),
     allow: async (entry) =>
       void calls.push(`allow ${entry.endpoint_id.slice(0, 4)} ${entry.offer} ${entry.channel} ${entry.expires_in_ms}`),
@@ -33,6 +44,7 @@ function iroh() {
     clock,
     deadline: 5_000,
     accept: (offer, verified) => accepted.push(`${offer.key} ${verified.kind} ${verified.conn}`),
+    interfaces: () => windowsInterfaces,
   })
   path.attach(engine)
   return { clock, offers, path, calls, accepted }
@@ -66,6 +78,30 @@ test("an offer admits the announced endpoint for its lifetime and channel, and l
   expect(env.calls).toEqual([`allow cccc ${offer.key} ch_1 60000`])
   env.clock.advance(60_000)
   expect(env.calls.at(-1)).toBe(`disallow {"offer":"${offer.key}"}`)
+})
+
+test("offers leave out IPv6 link-local addresses and those of virtual interfaces (WSL, Hyper-V, Docker)", () => {
+  expect(virtualAddresses(windowsInterfaces)).toEqual(new Set(["172.23.224.1", "172.17.0.1"]))
+  // An address a real interface also has stays.
+  expect(virtualAddresses({ ...windowsInterfaces, Ethernet: [info("172.17.0.1")] })).toEqual(new Set(["172.23.224.1"]))
+  expect(["192.168.0.62:4242", "[fd00::1]:4242", "[::ffff:172.23.224.1]:9", "10.0.0.5"].map(socketHost)).toEqual([
+    "192.168.0.62",
+    "fd00::1",
+    "::ffff:172.23.224.1",
+    "10.0.0.5",
+  ])
+  expect(
+    offerableAddresses(
+      ["172.23.224.1:50000", "[::ffff:172.23.224.1]:50000", "[fe80::1%3]:50000", "192.168.0.62:50000"],
+      () => windowsInterfaces,
+    ),
+  ).toEqual(["192.168.0.62:50000"])
+  // Interfaces that cannot be read leave only the link-local rule.
+  expect(
+    offerableAddresses(["172.23.224.1:1"], () => {
+      throw new Error("no interfaces")
+    }),
+  ).toEqual(["172.23.224.1:1"])
 })
 
 test("a stream from the announced endpoint with a valid preamble and frame 0 is accepted, and the offer leaves", async () => {

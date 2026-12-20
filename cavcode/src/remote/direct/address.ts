@@ -165,6 +165,27 @@ export function isVirtualInterface(name: string) {
   return virtualInterface.test(name)
 }
 
+/**
+ * The addresses this computer has only on container and virtual machine interfaces (`isVirtualInterface`), canonical.
+ * An address also on a real interface is not one of them.
+ */
+export function virtualAddresses(interfaces: NodeJS.Dict<os.NetworkInterfaceInfo[]> = os.networkInterfaces()) {
+  const real = new Set<string>()
+  const virtual = new Set<string>()
+  for (const [name, list] of Object.entries(interfaces))
+    for (const info of list ?? []) (isVirtualInterface(name) ? virtual : real).add(canonicalAddress(info.address))
+  for (const address of real) virtual.delete(address)
+  return virtual
+}
+
+/** The host of an `ip:port` or `[ipv6]:port` socket address, as the engine reports them. */
+export function socketHost(address: string) {
+  const bracketed = /^\[([^\]]+)\](?::\d+)?$/.exec(address)
+  if (bracketed) return bracketed[1]!
+  const colon = address.lastIndexOf(":")
+  return colon > 0 && address.indexOf(":") === colon ? address.slice(0, colon) : address
+}
+
 /** One LAN candidate as the host sees it: the address an offer lists, and the local address listened on for it. */
 export interface LanAddress {
   readonly host: string

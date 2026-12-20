@@ -32,6 +32,9 @@
 //                `http://` URLs (a local test relay) work only with a debug build of the engine
 // --no-local     no local sessions (they are on by default with --engine)
 //
+// Needs git on PATH for the scratch project (or --project). A run stopped without Ctrl-C (Stop-Process or taskkill on
+// Windows) leaves its throwaway home in the temporary folder; the next run removes it.
+//
 // Typical runs:
 //   Android emulator: --advertise 10.0.2.2 --direct-port 8788       app API base http://10.0.2.2:8787
 //   iOS simulator or desktop: --advertise 127.0.0.1                  app API base http://127.0.0.1:8787
@@ -46,7 +49,8 @@
 import "../test/lib/home"
 import fs from "fs"
 import path from "path"
-import { home, project as scratchProject } from "../test/lib/home"
+import os from "os"
+import { hasGit, home, project as scratchProject } from "../test/lib/home"
 import { testAuthority } from "../test/fake/authority"
 import { startFakeCloud } from "../test/fake/cloud"
 import { testSidecar } from "../test/fake/p2p-client"
@@ -67,12 +71,37 @@ function optional(name: string) {
   return next && !next.startsWith("--") ? next : ""
 }
 
+// A dev host stopped without its cleanup (Windows' Stop-Process and taskkill send no signal) leaves its throwaway home;
+// each run marks its own and removes those of runs that are gone. Homes of running tests carry no mark and stay.
+const marker = "dev-remote-host.pid"
+for (const name of fs.readdirSync(os.tmpdir()).filter((entry) => entry.startsWith("cavcode-test-"))) {
+  const folder = path.join(os.tmpdir(), name)
+  let pid: number | undefined
+  try {
+    pid = Number(fs.readFileSync(path.join(folder, marker), "utf8").trim()) || undefined
+  } catch {
+    continue
+  }
+  if (!pid || folder === home) continue
+  try {
+    process.kill(pid, 0)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ESRCH") fs.rmSync(folder, { recursive: true, force: true })
+  }
+}
+fs.writeFileSync(path.join(home, marker), String(process.pid))
+
 const listen = option("listen") ?? "127.0.0.1:8787"
 const separator = listen.lastIndexOf(":")
 const listenHost = listen.slice(0, separator).replace(/^\[|\]$/g, "") || "127.0.0.1"
 const listenPort = Number(listen.slice(separator + 1))
 if (!Number.isInteger(listenPort) || listenPort < 0 || listenPort > 65535) throw new Error(`bad --listen: ${listen}`)
 const direct = !process.argv.includes("--no-direct")
+if (!option("project") && !hasGit) {
+  console.error("git is not on PATH: install it (the scratch project is a git repository) or pass --project <dir>")
+  fs.rmSync(home, { recursive: true, force: true })
+  process.exit(2)
+}
 const project = fs.realpathSync(path.resolve(option("project") ?? scratchProject))
 const name = option("name") ?? "CavCode dev host"
 // The direct options go to this host only: a production host reads no address or port overrides.

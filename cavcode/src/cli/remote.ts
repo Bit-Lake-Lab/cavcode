@@ -45,7 +45,8 @@ export async function waitFor(predicate: (status: RemoteStatus | undefined) => b
   return RemoteStatusFile.read()
 }
 
-export function printStatus() {
+/** Prints the status; `firewall` are the lines about Windows Firewall (`Firewall.statusHints`), shown after the settings. */
+export function printStatus(options: { readonly firewall?: readonly string[] } = {}) {
   const settings = Settings.read()
   const enabled = Settings.remoteEnabled(settings)
   const signedIn = AccountStore.read() !== undefined
@@ -67,6 +68,9 @@ export function printStatus() {
   const local = Settings.localEnabled(settings)
   line(`Local sessions: ${local ? (status?.advertised ? "on, found by the apps on this network" : "on") : "off"}`)
   if (!local && process.env.CAVCODE_REMOTE_LOCAL === "0") line(style.dim("CAVCODE_REMOTE_LOCAL=0 keeps them off."))
+  const firewall = options.firewall ?? []
+  for (const [index, said] of firewall.entries())
+    line(index === firewall.length - 1 && firewall.length > 1 ? style.dim(said) : style.yellow(said))
   if (status?.devices.length) {
     line("")
     table([

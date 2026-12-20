@@ -85,6 +85,22 @@ export const Remote = Spec.make("remote", {
     }),
     Spec.make("off", { description: "Turn remote access off and disconnect every device" }),
     Spec.make("status", { description: "Show remote access and the connected devices" }),
+    Spec.make("firewall", {
+      description:
+        "On Windows, let the apps on this network through Windows Firewall to CavCode (asks for administrator rights)",
+      params: {
+        public: Flag.Boolean("public").pipe(
+          Flag.withDescription(
+            "Also on networks Windows calls Public, where other people on the network can then reach the ports too",
+          ),
+          Flag.withDefault(false),
+        ),
+        remove: Flag.Boolean("remove").pipe(
+          Flag.withDescription("Remove CavCode's firewall rules"),
+          Flag.withDefault(false),
+        ),
+      },
+    }),
   ],
 })
 

@@ -74,6 +74,7 @@ message).
 | `cavcode remote on --local \| --no-local`                                      | Turn local sessions on or off ([Local sessions](#local-sessions)); remote access stays on                                                                            |
 | `cavcode remote off`                                                           | Turn remote access off and disconnect every device                                                                                                                   |
 | `cavcode remote status`                                                        | Show remote access, direct connections, local sessions, the key fingerprint and the connected devices with theirs and their path                                     |
+| `cavcode remote firewall [--public] [--remove]`                                | On Windows, let the apps on this network through Windows Firewall ([Windows Firewall](#windows-firewall)); elsewhere it does nothing                                 |
 | `cavcode issue`                                                                | Report a bug, a problem or an idea to Bit Lake Lab Support; asks first ([Reporting an issue](#reporting-an-issue))                                                   |
 | `cavcode upgrade [<version>]`                                                  | Install the latest (or that) release. Alias `update`                                                                                                                 |
 | `cavcode uninstall [--purge] [-f]`                                             | Remove CavCode, keeping sessions, settings and the account unless `--purge`; models always stay (CavChat shares them); `-f` skips the confirmation                   |
@@ -223,8 +224,9 @@ without a resync.
   addresses (home and office networks, link-local, Tailscale-style
   `100.64.0.0/10`, IPv6 ULA; not those of containers or virtual machines),
   only while an app is setting up a direct connection, and only takes
-  connections from private networks. A firewall may ask to allow it the
-  first time.
+  connections from private networks. On Windows the firewall needs a rule
+  for it ([Windows Firewall](#windows-firewall)); macOS may ask to allow
+  incoming connections the first time.
 - Peer to peer, the engine lets in only the device the app announced through
   the relay, once per offer, and the connection carries the session only
   while it is really direct: when it can only go through an iroh relay, the
@@ -266,6 +268,37 @@ working when the internet or the relay is down.
   them off (and ends those running) and `cavcode remote on --local` turns
   them on again; both keep remote access on. `CAVCODE_REMOTE_LOCAL=0` keeps
   them off whatever the setting says.
+
+### Windows Firewall
+
+Windows Firewall drops every connection a program did not ask for unless a
+rule lets it in, and it shows no prompt for CavCode's background service. So
+on a Windows computer, without a rule, the apps on the same network cannot
+connect to it directly over the network, and local sessions fail (the apps
+may see the computer for a moment, then cannot reach it). What works without
+any rule: sessions through the relay, and peer-to-peer connections the relay
+sets up, which reach this computer through the firewall from the inside. A
+Windows computer running only the CavChat app needs nothing.
+
+- `cavcode remote firewall` adds two rules in a `CavCode` rule group: one
+  lets in `cavcode.exe` over TCP (direct connections on the network), the
+  other `cavchat-p2p.exe` over UDP (local sessions). Both name the installed
+  programs by their full path and take connections only from the local
+  subnet. Windows asks for administrator rights (a terminal already running
+  as administrator does not ask). Running it again replaces the rules;
+  `cavcode remote firewall --remove` deletes them. No other rule is touched.
+- Windows puts each network in a profile: Private (home, office), Domain
+  (work) or Public, the default for a network it has not seen before. The
+  rules apply on Private and Domain networks. On your own Wi-Fi, mark the
+  network Private in Windows settings (Network & internet, the network,
+  Private network). `cavcode remote firewall --public` adds the rules for
+  Public networks too; then anyone on that network (a café, an airport) can
+  reach the two ports. Everything on them is authenticated and they are
+  open only while CavCode needs them, but Private-only is the safer choice.
+- `cavcode remote status` and `/remote` say when direct connections or local
+  sessions are on but Windows Firewall keeps them out, or the network is
+  Public, with the command to run. They check the firewall at most every two
+  minutes.
 
 ## Settings
 

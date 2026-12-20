@@ -328,7 +328,9 @@ locale and `CCP_LOG`; no `DYLD_*` or `LD_*`).
 - A `path.hello` whose `paths` list `iroh` and that carries the client's
   `iroh.endpoint_id` (64 lowercase hex digits) gets `iroh` in the offer: the
   engine's endpoint id, its relay URL and up to 8 direct addresses (no IPv6
-  link-local). At the same time the host tells the engine to let that
+  link-local, and none of container or virtual machine interfaces, as on
+  `lan`: WSL and Hyper-V's `vEthernet`, Docker, …). At the same time the host
+  tells the engine to let that
   endpoint in with that offer, for the offer's lifetime and on that channel.
   A hello without an endpoint id gets no `iroh`.
 - The engine refuses any other endpoint before the host sees a byte. On a

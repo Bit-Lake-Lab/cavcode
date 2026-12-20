@@ -1,7 +1,9 @@
 // /remote: turns remote access on and off, lists the connected devices with the key fingerprint, shows "Remote on" in
-// the footers and announces each device that connects (FORK.md §8).
+// the footers and announces each device that connects (FORK.md §8). On Windows it also says when Windows Firewall keeps
+// the apps on this network out, from the last firewall check (refreshed in the background, never while rendering).
 import { Plugin } from "@opencode/plugin/tui"
 import { createEffect, on, Show } from "solid-js"
+import { Firewall } from "../remote/firewall"
 import { pathLabel, type RemoteDevice } from "../remote/status"
 import { Settings } from "../settings"
 import { account, refreshRemote, refreshSettings, remote, settings } from "./state"
@@ -60,6 +62,9 @@ async function showRemote(context: Plugin.Context) {
   }
   const status = remote()
   const on = enabled()
+  // What the last check said; a stale one is read again in the background for the next time.
+  const firewall = on ? Firewall.cachedHints() : []
+  if (on) void Firewall.check().catch(() => undefined)
   const state = !on
     ? "Off"
     : !account() || status?.state === "signed_out"
@@ -92,6 +97,12 @@ async function showRemote(context: Plugin.Context) {
       ...(on && status?.state === "error" && status.error
         ? [{ title: status.error, value: "error", category: state, disabled: true }]
         : []),
+      ...firewall.map((said, index) => ({
+        title: said,
+        value: `firewall:${index}`,
+        category: state,
+        disabled: true,
+      })),
       ...(status?.fingerprint
         ? [
             {
@@ -119,6 +130,8 @@ async function showRemote(context: Plugin.Context) {
 export default Plugin.define({
   id: "cavcode.remote",
   setup(context) {
+    // Warm the firewall check, so /remote can tell at once (Windows only; a no-op elsewhere).
+    if (enabled()) void Firewall.check().catch(() => undefined)
     context.ui.slot({ append: "home.footer.status", render: () => <Indicator context={context} /> })
     context.ui.slot({ append: "prompt.footer.status", render: () => <Indicator context={context} /> })
     context.ui.slot({

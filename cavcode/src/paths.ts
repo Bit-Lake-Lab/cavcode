@@ -79,6 +79,10 @@ export const Paths = {
   get remoteCertificate() {
     return path.join(Global.Path.state, "remote-certificate.json")
   },
+  /** The last read of Windows Firewall's rules and the active networks, for the remote status (Windows only). */
+  get firewall() {
+    return path.join(Global.Path.state, "firewall.json")
+  },
   /** CavCode's own log files (upstream's log directory). */
   get log() {
     return Global.Path.log
