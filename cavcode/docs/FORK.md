@@ -523,6 +523,15 @@ but with a dynamic endpoint:
     changes (checked every 2 s; it is written by the CLI, the TUI and this
     plugin). It re-reads the runtime's list when the runtime's state file
     changes (a runtime started, by CavCode or CavChat).
+  - Before the models are offered, the provider reads the list once, so
+    `cavcode run -m cavs/<id>` and the interface's first pick see what the
+    runtime has though this home never listed it (a new home, a model CavChat
+    installed since). It reads the list from the running runtime. With none
+    running, it starts the runtime only when this home has no list yet and
+    the shared folder holds a store (`models/` or `installed.json`), never on
+    a machine with no models. It waits at most 10 s; a slower runtime is left
+    to the refresh that follows. Until 0.2.9 that read ran in the background,
+    and a new home's first `run -m` said "Model unavailable".
   - While CavCode is in use (a model request in the last 10 minutes) the
     server also follows the runtime's `/v1/events` (below), so the list a
     remote device sees follows what CavChat installs or removes. It does not

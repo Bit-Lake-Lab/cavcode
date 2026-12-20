@@ -1,5 +1,12 @@
 # CavCode releases
 
+## Unreleased
+
+- The first `cavcode run -m cavs/<model>` on a computer, or after CavChat
+  installed a model, no longer says "Model unavailable": CavCode reads the
+  model list before it offers the models, and the interface's first choice
+  sees them too.
+
 ## 0.2.9
 
 - Ships cavs-mesh 0.9.1: models that write their tool calls in the Llama,

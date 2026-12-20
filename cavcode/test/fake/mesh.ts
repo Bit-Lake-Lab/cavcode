@@ -42,6 +42,8 @@ export interface FakeMeshOptions {
   readonly offline?: boolean
   /** Pulls that fail, by model: the error event's data (`code`, `message`, …). Changed with `POST /_fake/fail`. */
   readonly failures?: Readonly<Record<string, Record<string, unknown>>>
+  /** Milliseconds `GET /v1/models` takes to answer (default 0): a runtime slow to list its models. */
+  readonly listDelayMs?: number
 }
 
 /** A model's error event's data, as the real runtime sends it (SOURCES.md §10). */
@@ -363,7 +365,10 @@ export function startFakeMesh(options: FakeMeshOptions = {}) {
         if (!entry.license_text) return notFound("license_not_found", `${id} has no licence file`)
         return new Response(entry.license_text, { headers: { "content-type": "text/plain; charset=utf-8" } })
       }
-      if (url.pathname === "/v1/models") return Response.json({ object: "list", data: installedModels() })
+      if (url.pathname === "/v1/models") {
+        if (options.listDelayMs) await Bun.sleep(options.listDelayMs)
+        return Response.json({ object: "list", data: installedModels() })
+      }
       if (url.pathname === "/v1/status") return Response.json(status())
       if (url.pathname === "/v1/events" && api >= 1) {
         let mine: ReadableStreamDefaultController<Uint8Array> | undefined

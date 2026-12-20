@@ -116,7 +116,7 @@ export function ensure(): Promise<Endpoint> {
 }
 
 /** True when the runtime folder holds a store already. A config.json alone (written by a setup script) is not one. */
-function hasStore(folder: string) {
+export function hasStore(folder = Paths.runtime) {
   return fs.existsSync(path.join(folder, "models")) || fs.existsSync(path.join(folder, "installed.json"))
 }
 

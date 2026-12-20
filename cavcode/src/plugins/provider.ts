@@ -1,5 +1,6 @@
 // The `cavs` provider: the models installed in the local runtime, and nothing else (FORK.md §3.3): CavCode's own and
 // CavChat's that call tools.
+import fs from "fs"
 import { define } from "@opencode/plugin/effect/plugin"
 import { Duration, Effect, Schedule } from "effect"
 import { Model } from "@opencode/core/model"
@@ -14,6 +15,25 @@ import { providerID } from "../lock/policy"
 // Requests leave with this address and the `http.request` hook points them at the live runtime. If the hook did not
 // run, the request fails on this machine instead of going anywhere else.
 const placeholder = "http://127.0.0.1:9/v1"
+
+/** Knobs the tests change. */
+export const Tuning = {
+  /** How long starting waits for the runtime's model list before it offers the cached one. */
+  firstListMs: 10_000,
+}
+
+/**
+ * The model list read before the models are offered, so `cavcode run -m cavs/<id>` and the interface's first pick see
+ * what the runtime has though this home never listed it (a new home, a model CavChat installed since): from the running
+ * runtime; else, when this home has no list yet but the shared folder holds models, from the runtime started for it.
+ * Never started for a folder with no models. True when the list was read.
+ */
+async function firstList() {
+  const running = await Mesh.current()
+  if (running) return MeshClient.sync(running).then(() => true)
+  if (fs.existsSync(Paths.models) || !Mesh.hasStore()) return false
+  return MeshClient.sync(await Mesh.ensure()).then(() => true)
+}
 
 function errorResponse(status: number, code: string, message: string) {
   return new Response(JSON.stringify({ error: { message, type: "invalid_request_error", code } }), {
@@ -84,6 +104,10 @@ function requestInit(request: Request): RequestInit {
 export const ProviderPlugin = define({
   id: "cavcode.provider.cavs",
   effect: Effect.fn(function* (ctx) {
+    // Bounded: a runtime slow to answer leaves it to the refresh below.
+    const listed = yield* Effect.promise(() => firstList().catch(() => false)).pipe(
+      Effect.timeoutOrElse({ duration: Duration.millis(Tuning.firstListMs), orElse: () => Effect.succeed(false) }),
+    )
     const loaded = {
       models: MeshClient.cached().models,
       stamp: mtime(Paths.models),
@@ -151,8 +175,9 @@ export const ProviderPlugin = define({
     })
     yield* watch.pipe(Effect.repeat(Schedule.spaced(Duration.seconds(2))), Effect.forkScoped)
 
-    // Refresh the cache once if the runtime already runs; never start it just to list models.
+    // Refresh the cache once if the runtime runs and the first list was not read; never start it just to list models.
     yield* Effect.promise(async () => {
+      if (listed) return
       const endpoint = await Mesh.current()
       if (endpoint) await MeshClient.sync(endpoint).catch(() => undefined)
     }).pipe(Effect.andThen(watch), Effect.forkScoped)
