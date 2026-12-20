@@ -1,6 +1,6 @@
 # CavCode releases
 
-## Unreleased
+## 0.2.10
 
 - The first `cavcode run -m cavs/<model>` on a computer, or after CavChat
   installed a model, no longer says "Model unavailable": CavCode reads the
