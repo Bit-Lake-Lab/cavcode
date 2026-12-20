@@ -5,7 +5,7 @@
 //                                           [--reuse-builds]   (keep dist/cavcode/build/<target> from an earlier run)
 //
 // 1. Preconditions: cavcode/package.json says <version>; the pinned Mesh runtime and p2p engine exist and match
-//    mesh.json and p2p.json.
+//    mesh.json and p2p.json. After signing (3.), every engine to ship must still match p2p.json.
 // 2. Builds each target with upstream's build script (our build hooks apply), each in its own output directory.
 // 3. Signs the macOS binaries ad hoc (no Developer ID yet; Windows ships unsigned).
 // 4. Checks the host binary: --version, then the brand.lock and hosts.lock ratchets.
@@ -18,7 +18,8 @@ import fs from "fs"
 import path from "path"
 import { brand, hosts, observedBrand, ratchet } from "./locks"
 import { host, meshDist, p2pDist, targets } from "./targets"
-import { engineVersion, releasableEngine } from "../src/remote/p2p/binary"
+import { engineVersion, matchesPin, releasableEngine } from "../src/remote/p2p/binary"
+import { signEngine } from "./lib/sign"
 
 const root = path.resolve(import.meta.dirname, "..", "..")
 const args = process.argv.slice(2)
@@ -64,10 +65,11 @@ if (here && p2p.files.has(here.name)) {
   const printed = engineVersion(p2p.files.get(here.name)!)
   if (printed !== p2p.version) throw new Error(`cavchat-p2p --version says ${printed}, p2p.json says ${p2p.version}`)
 }
-// cavcode and cavs-mesh keep Bun's JIT entitlements; the engine runs with the hardened runtime and none at all.
+// cavcode and cavs-mesh keep Bun's JIT entitlements; the engine runs with the hardened runtime and none at all, signed
+// so that its bytes, and so the hash p2p.json pins, do not change (script/lib/sign.ts).
 const companions = [
-  { ...mesh, entitlements: true },
-  { ...p2p, entitlements: false },
+  { ...mesh, signing: "jit" as const },
+  { ...p2p, signing: "engine" as const },
 ]
 
 const out = path.join(root, "dist", "cavcode")
@@ -113,17 +115,23 @@ for (const target of chosen) {
   fs.mkdirSync(directory, { recursive: true })
   const binary = path.join(directory, `cavcode${target.exe}`)
   fs.copyFileSync(path.join(builds, target.name, target.output, "bin", `cavcode${target.exe}`), binary)
-  const executables = [{ file: binary, entitlements: true }]
+  const executables: { file: string; signing: "jit" | "engine" }[] = [{ file: binary, signing: "jit" }]
   for (const companion of companions) {
     const file = path.join(directory, `${companion.name}${target.exe}`)
     fs.copyFileSync(companion.files.get(target.name)!, file)
-    executables.push({ file, entitlements: companion.entitlements })
+    executables.push({ file, signing: companion.signing })
   }
   for (const { file } of executables) fs.chmodSync(file, 0o755)
   if (target.os === "darwin")
-    for (const { file, entitlements: entitled } of executables)
-      if (entitled) await $`codesign --force --sign - --options runtime --entitlements ${entitlements} ${file}`.quiet()
-      else await $`codesign --force --sign - --options runtime ${file}`.quiet()
+    for (const { file, signing } of executables)
+      if (signing === "engine") await signEngine(file)
+      else await $`codesign --force --sign - --options runtime --entitlements ${entitlements} ${file}`.quiet()
+  // A built cavcode runs only the engine whose size and hash p2p.json pins (matchesPin): check what ships.
+  const engine = path.join(directory, `cavchat-p2p${target.exe}`)
+  if (!matchesPin(engine, target.name))
+    throw new Error(
+      `${target.name}: the cavchat-p2p to ship no longer matches p2p.json; the released CavCode would refuse to run it`,
+    )
   fs.copyFileSync(path.join(root, "cavcode", "LICENSE"), path.join(directory, "LICENSE"))
   fs.copyFileSync(path.join(root, "LICENSE"), path.join(directory, "LICENSE.opencode"))
 }

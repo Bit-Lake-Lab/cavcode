@@ -113,9 +113,15 @@ differ (runtime folder, catalog file, API level, events).
      `CAVCODE_P2P_DIST`, default `/Volumes/Data/cavcode-dist/p2p`; every
      binary must be listed in the build's `SHA256SUMS`). The release refuses
      an engine older than 0.2.0 and one whose `--version` differs from the
-     pin, and signs it on macOS with the hardened runtime and no
-     entitlements. A built CavCode runs only the engine next to it whose hash
-     matches the pin, and ignores `CAVCODE_P2P_BIN`.
+     pin, and signs it on macOS with the hardened runtime, no entitlements
+     and the fixed identifier `cavchat-p2p` (`cavcode/script/lib/sign.ts`).
+     The fixed identifier makes the ad hoc signature deterministic, so the
+     signing leaves the pinned bytes as they are: cavchat-p2p's
+     `build-all.sh` signs the macOS sidecars the same way before writing
+     `SHA256SUMS`, `bump-p2p.ts` refuses a macOS engine that is not already
+     signed so, and the release checks every engine it is about to ship
+     against the pin after signing. A built CavCode runs only the engine next
+     to it whose size and hash match the pin, and ignores `CAVCODE_P2P_BIN`.
    - Assets go to R2 through `cavchatctl`.
    - Upgrades use our own `Updater.Service`. Install scripts install into
      `~/.cavcode/bin`.
@@ -1076,8 +1082,11 @@ are.
    - Linux is glibc only (no musl) in v0.1.
 
 3. **Sign.** darwin: `codesign --force --sign - --options runtime --entitlements cavcode/build/entitlements.plist` (ad-hoc) on both `cavcode` and
-   `cavs-mesh`. Developer ID and notarization are open question 4. Windows is
-   unsigned in v0.1.
+   `cavs-mesh`; `cavchat-p2p` gets
+   `codesign --force --sign - --options runtime --identifier cavchat-p2p`
+   (no entitlements), which leaves an engine already signed so unchanged,
+   and every engine to ship must then still match `p2p.json`. Developer ID
+   and notarization are open question 4. Windows is unsigned in v0.1.
 4. **Checks on the host binary.** `--version` must equal
    `<v> (opencode <UPSTREAM>)`, then the `hosts.lock` and `brand.lock`
    ratchets, a smoke run against the fake Mesh, and `NativeArch.verify`

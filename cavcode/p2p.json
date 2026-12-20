@@ -4,13 +4,13 @@
   "targets": {
     "darwin-arm64": {
       "file": "darwin-arm64/cavchat-p2p",
-      "sha256": "248ccadaa20041a5c6e576b3e51688763f1e3be5b64f3f444175fd07aa0fcf2f",
-      "size": 10455568
+      "sha256": "767b11e724ced308c4b4f3c9310f731dea6977201386c7efa8aff99009df99ce",
+      "size": 10394912
     },
     "darwin-x64": {
       "file": "darwin-x64/cavchat-p2p",
-      "sha256": "004514a4ef40e1975aaca5e83a845139779eec36d4cd6e7ada410037c6a62f10",
-      "size": 11300176
+      "sha256": "8095318a97aa55c11d4154e66d22f5ef9acf06cf5f952f5bd0b7d64b6d713ad8",
+      "size": 11388704
     },
     "linux-x64": {
       "file": "linux-x64/cavchat-p2p",
