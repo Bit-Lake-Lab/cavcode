@@ -1,5 +1,16 @@
 # CavCode releases
 
+## Unreleased
+
+- Ships cavs-mesh 0.9.0: an update of a model that is already installed
+  downloads only the parts that changed and puts them straight into the store,
+  with no temporary copy of the model, and a model's image or audio part is
+  downloaded only when the model handles images or audio.
+- A model runtime already running with an older engine (CavChat's, or an
+  older CavCode's) is replaced by CavCode's own when it is idle, as one from
+  before model sources already was; a busy one is used as it is and replaced
+  once it is idle. A runtime with the same or a newer engine is used as it is.
+
 ## 0.2.7
 
 - A turn in which the model calls a tool with the same input three times in a
