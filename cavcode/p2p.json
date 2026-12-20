@@ -1,0 +1,31 @@
+{
+  "version": "0.1.0",
+  "commit": "2492136",
+  "targets": {
+    "darwin-arm64": {
+      "file": "darwin-arm64/cavchat-p2p",
+      "sha256": "4a86c7b51577fc183b9f7fb1c2990a95e6e81aef554b8ea0bf0391e7df074fae",
+      "size": 10143280
+    },
+    "darwin-x64": {
+      "file": "darwin-x64/cavchat-p2p",
+      "sha256": "cc12c352b62ebc78b5412f3d00565274f34bd5c96b2be6c19c90aab201360066",
+      "size": 10961232
+    },
+    "linux-x64": {
+      "file": "linux-x64/cavchat-p2p",
+      "sha256": "07dce8aecdf49796089dbd84387b17fc1c15ae18850828a7e9e9340ccec7eac1",
+      "size": 11241080
+    },
+    "linux-arm64": {
+      "file": "linux-arm64/cavchat-p2p",
+      "sha256": "cefa69039b61e7fa8e41e620efc6554f40e9e6920e009d6e3e7e40965a139bf6",
+      "size": 9838152
+    },
+    "windows-x64": {
+      "file": "windows-x64/cavchat-p2p.exe",
+      "sha256": "539b98c34de6b47c5632b223f7f9ae375f4083e6f6caeff04e2166df3e880bb1",
+      "size": 9040896
+    }
+  }
+}

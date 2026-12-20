@@ -67,3 +67,6 @@ export function host() {
 }
 
 export const meshDist = process.env.CAVCODE_MESH_DIST ?? "/Volumes/Data/cavcode-dist/mesh"
+
+/** Where cavchat-p2p builds are laid out, one folder per commit with a folder per target (same names as `name`). */
+export const p2pDist = process.env.CAVCODE_P2P_DIST ?? "/Volumes/Data/cavcode-dist/p2p"

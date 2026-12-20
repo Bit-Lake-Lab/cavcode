@@ -52,7 +52,7 @@ test.skipIf(process.platform === "win32")(
     expect(result.exitCode).toBe(0)
     expect(result.stdout).toContain("CavCode 0.2.0 is installed")
     expect(result.stdout).toContain(`To use it in this terminal now, run: export PATH="${installDir}:$PATH"`)
-    for (const file of ["cavcode", "cavs-mesh", "LICENSE", "LICENSE.opencode", "NOTICE"])
+    for (const file of ["cavcode", "cavs-mesh", "cavchat-p2p", "LICENSE", "LICENSE.opencode", "NOTICE"])
       expect(fs.existsSync(path.join(installDir, file))).toBe(true)
     const rc = fs.readFileSync(path.join(home, ".zshrc"), "utf8")
     expect(rc).toContain(`export PATH="${installDir}:$PATH" # cavcode: .cavcode/bin`)
