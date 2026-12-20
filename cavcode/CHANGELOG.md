@@ -31,6 +31,9 @@
   service's `Retry-After`. Local sessions also check the peer's account and
   role on the host, and a relay that closes a channel closes the peer-to-peer
   connections it let in at once.
+- `cavcode remote status` and `/remote` say remote access is signed out when
+  no account is signed in on this computer, instead of waiting for the
+  background service or showing devices from an earlier session.
 
 ## 0.2.3
 
