@@ -1,6 +1,6 @@
-# CavCode 0.2.4: command-line reference
+# CavCode 0.2.5: command-line reference
 
-The exact user-facing surface of CavCode 0.2.4, for the documentation on the
+The exact user-facing surface of CavCode 0.2.5, for the documentation on the
 website. CavCode is built on [opencode](https://opencode.ai) 2.6.4; everything
 not listed here (agents, tools, sessions, MCP, the interface) works as in
 opencode.
@@ -13,16 +13,16 @@ opencode.
 | Windows      | `irm https://cavchat.bitlakelab.com/code/install.ps1 \| iex`     |
 
 `install.sh` options, passed after `bash -s --`
-(`curl -fsSL https://cavchat.bitlakelab.com/code/install | bash -s -- --version 0.2.4`):
+(`curl -fsSL https://cavchat.bitlakelab.com/code/install | bash -s -- --version 0.2.5`):
 
 | Option             | Effect                                                           |
 | ------------------ | ---------------------------------------------------------------- |
-| `--version <v>`    | Install that version instead of the latest (`0.2.4` or `v0.2.4`) |
+| `--version <v>`    | Install that version instead of the latest (`0.2.5` or `v0.2.5`) |
 | `--no-modify-path` | Do not link `cavcode` into PATH or edit a shell startup file     |
 | `-h`, `--help`     | Print the usage                                                  |
 
 `install.ps1` parameters, for
-`& ([scriptblock]::Create((irm https://cavchat.bitlakelab.com/code/install.ps1))) -Version 0.2.4`:
+`& ([scriptblock]::Create((irm https://cavchat.bitlakelab.com/code/install.ps1))) -Version 0.2.5`:
 `-Version <v>` and `-NoModifyPath`.
 
 Installer environment variables: `CAVCODE_INSTALL_DIR` (default
@@ -396,7 +396,7 @@ Answering "always" in the interface does the same for that folder.
 
 ## Signing
 
-0.2.4 has no publisher certificates. macOS binaries are signed ad hoc and not
+0.2.5 has no publisher certificates. macOS binaries are signed ad hoc and not
 notarized (the installer removes the quarantine; unpacking by hand needs
 `xattr -d com.apple.quarantine cavcode cavs-mesh cavchat-p2p`). Windows binaries are
 unsigned (the installer unblocks them; SmartScreen may still ask).
