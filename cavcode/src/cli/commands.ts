@@ -75,6 +75,12 @@ export const Remote = Spec.make("remote", {
           ),
           Flag.optional,
         ),
+        local: Flag.Boolean("local").pipe(
+          Flag.withDescription(
+            "Let the apps on this network find this computer and use it without the relay (on by default; --no-local turns it off)",
+          ),
+          Flag.optional,
+        ),
       },
     }),
     Spec.make("off", { description: "Turn remote access off and disconnect every device" }),

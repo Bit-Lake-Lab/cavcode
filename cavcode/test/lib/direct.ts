@@ -43,7 +43,11 @@ export interface TestStream extends ByteStream {
   backlog: number
   readonly ended: boolean
   readonly destroyed: boolean
+  /** The close codes `destroy` was called with. */
+  readonly codes: (number | undefined)[]
   drain(): void
+  /** Like an `iroh` stream whose route changed: direct or through an iroh relay. */
+  setRoute(direct: boolean, network?: "private" | "public" | null): void
 }
 
 /** Two in-memory streams: what one writes, the other receives, on a later tick. */
@@ -71,9 +75,16 @@ export function streamPair(remoteAddress = "192.168.0.20"): [TestStream, TestStr
         self.ended = true
         queueMicrotask(() => close())
       },
-      destroy() {
+      destroy(code?: number) {
+        self.codes.push(code)
         self.destroyed = true
         close()
+      },
+      codes: [],
+      setRoute(direct: boolean, network: "private" | "public" | null = direct ? "private" : null) {
+        self.direct = direct
+        self.network = network
+        self.handlers?.route?.()
       },
       listen(handlers: StreamHandlers) {
         self.handlers = handlers
@@ -99,19 +110,23 @@ export function streamPair(remoteAddress = "192.168.0.20"): [TestStream, TestStr
   return [a, b]
 }
 
-/** The app's end of a verified LAN connection: it seals with frame_c2h and opens with frame_h2c. */
+/** The app's end of a verified connection: it seals with frame_c2h and opens with frame_h2c. */
 export interface AppEnd {
   readonly stream: TestStream
   readonly received: Message[]
   send(message: Message): void
 }
 
-export function verifiedPair(): { verified: Verified; app: AppEnd; offer: Uint8Array; secret: Uint8Array } {
+export function verifiedPair(
+  kind: "lan" | "iroh" = "lan",
+  route?: { direct: boolean; network?: "private" | "public" | null },
+): { verified: Verified; app: AppEnd; offer: Uint8Array; secret: Uint8Array } {
   const secret = randomBytes(32)
   const offer = randomBytes(16)
   const conn = randomBytes(16)
-  const keys = connectionKeys(secret, offer, conn, "lan")
+  const keys = connectionKeys(secret, offer, conn, kind)
   const [host, app] = streamPair()
+  if (route) Object.assign(host, { direct: route.direct, network: route.network ?? (route.direct ? "private" : null) })
   const appSealer = new FrameSealer(keys.frameC2H, 1n)
   const appOpener = new FrameOpener(keys.frameH2C)
   const decoder = new FrameDecoder()
@@ -127,7 +142,7 @@ export function verifiedPair(): { verified: Verified; app: AppEnd; offer: Uint8A
     offer,
     secret,
     verified: {
-      kind: "lan",
+      kind,
       conn: Buffer.from(conn).toString("base64url"),
       offer: Buffer.from(offer).toString("base64url"),
       resumeKey: resumeKey(secret, offer),

@@ -14,6 +14,7 @@ export function startFakeReleases(version: string) {
     mode: 0o755,
   })
   fs.writeFileSync(path.join(stage, "cavs-mesh"), `#!/bin/sh\necho "cavs-mesh 0.6.0"\n`, { mode: 0o755 })
+  fs.writeFileSync(path.join(stage, "cavchat-p2p"), `#!/bin/sh\necho "cavchat-p2p 0.1.0"\n`, { mode: 0o755 })
   for (const doc of ["LICENSE", "LICENSE.opencode", "NOTICE"]) fs.writeFileSync(path.join(stage, doc), doc)
   const files: Record<string, string> = {}
   for (const [os_, arch] of [
@@ -24,9 +25,8 @@ export function startFakeReleases(version: string) {
   ]) {
     const name = `cavcode-${version}-${os_}-${arch}.tar.gz`
     const file = path.join(work, name)
-    Bun.spawnSync(["tar", "-czf", file, "-C", stage, "cavcode", "cavs-mesh", "LICENSE", "LICENSE.opencode", "NOTICE"], {
-      env: { ...process.env, COPYFILE_DISABLE: "1" },
-    })
+    const members = ["cavcode", "cavs-mesh", "cavchat-p2p", "LICENSE", "LICENSE.opencode", "NOTICE"]
+    Bun.spawnSync(["tar", "-czf", file, "-C", stage, ...members], { env: { ...process.env, COPYFILE_DISABLE: "1" } })
     files[name] = file
   }
   const sums = Object.entries(files)

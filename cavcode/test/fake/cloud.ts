@@ -2,8 +2,10 @@
 // The relay lists its features (cavchat-cloud docs/DIRECT.md §2.1), takes path reports when it lists `path-report`
 // (ignoring one for a channel that is no longer open), like the real one closes a host socket with 4400 on a message
 // it does not know, and pings every socket every 25 s (cavchat-cloud docs/CAVCODE.md §4), so a host whose traffic is
-// all on a direct path still hears from it.
+// all on a direct path still hears from it. The account API signs device certificates with the contract's test
+// authority and lists the ended sessions of an account (DIRECT.md §5.2).
 import type { ServerWebSocket } from "bun"
+import { discoveryKey, signCertificate, testAuthority, verifyProof } from "./authority"
 
 type Socket = ServerWebSocket<{ kind: "host" | "client"; hostID?: string; channel?: string; session: string }>
 
@@ -56,7 +58,17 @@ export interface FakeCloud {
   /** Closes every socket with `code`, as the relay does when it restarts (1001). */
   restart(code?: number): void
   /** Signs in an account directly, as if a link had been approved; returns its credentials. */
-  session(): { idToken: string; refreshToken: string; sessionId: string }
+  session(options?: { uid?: string; deviceId?: string }): { idToken: string; refreshToken: string; sessionId: string }
+  /** Ends one session (signed out elsewhere) without closing sockets: it shows in the revocation list. */
+  end(sessionId: string): void
+  /** Certificates signed, in order. */
+  readonly certificates: { session: string; role: string; key: string; certificate: string }[]
+  /** Calls to GET /v1/remote/revocations. */
+  readonly revocationCalls: number
+  /** Makes POST /v1/remote/certificate fail (503 not_configured, 429, …) until cleared. */
+  certificateError: { status: number; code: string } | undefined
+  /** The lifetime of the next certificates, in seconds (default 7 days). */
+  certificateLifetime: number
   approve(): void
   deny(): void
   revoke(): void
@@ -68,6 +80,11 @@ export interface FakeSession {
   active: boolean
   heartbeats: number
   readonly device?: FakeDevice & { readonly id: string }
+  /** The account it belongs to (default `uid-1`). */
+  readonly uid?: string
+  /** Its device id when no device was named (sessions made by `session()`). */
+  readonly deviceId?: string
+  issued?: number[]
 }
 
 export function startFakeCloud(options: FakeCloudOptions = {}): FakeCloud {
@@ -95,6 +112,10 @@ export function startFakeCloud(options: FakeCloudOptions = {}): FakeCloud {
   let state: "pending" | "approved" | "denied" | "consumed" = "pending"
   let polls = 0
   let tokenSerial = 0
+  const certificates: FakeCloud["certificates"] = []
+  let revocationCalls = 0
+  let certificateError: FakeCloud["certificateError"]
+  let certificateLifetime = 7 * 24 * 3600
   const json = (body: unknown, status = 200) => Response.json(body, { status })
   const error = (status: number, code: string, message = code) => json({ error: { code, message } }, status)
   const token = () => `id-token-${++tokenSerial}`
@@ -250,7 +271,7 @@ export function startFakeCloud(options: FakeCloudOptions = {}): FakeCloud {
         polls++
         if (state === "approved") {
           state = "consumed"
-          sessions.set("ses_1", { active: true, heartbeats: 0 })
+          sessions.set("ses_1", { active: true, heartbeats: 0, deviceId: "dev_1" })
           return json({
             status: "approved",
             custom_token: "custom-token-1",
@@ -331,6 +352,52 @@ export function startFakeCloud(options: FakeCloudOptions = {}): FakeCloud {
             public_key: host.public_key,
           })),
         })
+      if (url.pathname === "/v1/remote/certificate" && request.method === "POST") {
+        let input: Record<string, unknown>
+        try {
+          input = JSON.parse(body)
+        } catch {
+          return error(400, "invalid_request")
+        }
+        if (!verifyProof(sessionID, input)) return error(400, "invalid_request", "the proof does not verify")
+        if (input.role !== "host" && input.role !== "client") return error(403, "forbidden")
+        if (certificateError) return error(certificateError.status, certificateError.code)
+        const now = Date.now()
+        session.issued = (session.issued ?? []).filter((at) => now - at < 3_600_000)
+        if (session.issued.length >= 10) return error(429, "rate_limited")
+        session.issued.push(now)
+        const uid = session.uid ?? "uid-1"
+        const iat = Math.floor(now / 1000)
+        const signed = signCertificate({
+          uid,
+          dev: session.device?.id ?? session.deviceId ?? `dev_${sessionID}`,
+          sid: sessionID,
+          role: input.role,
+          key: String(input.public_key),
+          iat,
+          exp: iat + certificateLifetime,
+        })
+        certificates.push({
+          session: sessionID,
+          role: input.role,
+          key: String(input.public_key),
+          certificate: signed.certificate,
+        })
+        return json({
+          certificate: signed.certificate,
+          expires_at: new Date(signed.exp * 1000).toISOString(),
+          discovery_key: discoveryKey(uid),
+          authorities: [testAuthority],
+        })
+      }
+      if (url.pathname === "/v1/remote/revocations") {
+        revocationCalls++
+        const uid = session.uid ?? "uid-1"
+        const revoked = [...sessions]
+          .filter(([, entry]) => !entry.active && (entry.uid ?? "uid-1") === uid)
+          .map(([id]) => id)
+        return json({ revoked })
+      }
       if (url.pathname === "/v1/me") return json({ uid: "uid-1", email: "ana@example.com", name: "Ana" })
       if (url.pathname === "/v1/sessions/current/heartbeat") {
         session.heartbeats++
@@ -372,12 +439,32 @@ export function startFakeCloud(options: FakeCloudOptions = {}): FakeCloud {
     restart: (code = 1001) => {
       for (const socket of sockets) socket.close(code, "relay restarting")
     },
-    session() {
+    session(options = {}) {
       const idToken = token()
       valid.add(idToken)
       const sessionId = `ses_${++serial}`
-      sessions.set(sessionId, { active: true, heartbeats: 0 })
+      sessions.set(sessionId, { active: true, heartbeats: 0, uid: options.uid, deviceId: options.deviceId })
       return { idToken, refreshToken: "refresh-1", sessionId }
+    },
+    end(sessionId) {
+      const entry = sessions.get(sessionId)
+      if (entry) entry.active = false
+    },
+    certificates,
+    get revocationCalls() {
+      return revocationCalls
+    },
+    get certificateError() {
+      return certificateError
+    },
+    set certificateError(next) {
+      certificateError = next
+    },
+    get certificateLifetime() {
+      return certificateLifetime
+    },
+    set certificateLifetime(next) {
+      certificateLifetime = next
     },
     sessions,
     approve: () => {

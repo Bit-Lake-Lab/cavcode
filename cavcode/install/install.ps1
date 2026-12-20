@@ -58,9 +58,10 @@ try {
   if (-not (Test-Path (Join-Path $extract 'cavcode.exe'))) { throw 'The archive does not contain cavcode.exe.' }
 
   New-Item -ItemType Directory -Force -Path $installDir | Out-Null
-  # A running model runtime is left alone (CavChat may be using it): its exe is renamed below, not overwritten, and it
-  # stops by itself once idle; the next request after that starts the new one.
-  foreach ($name in @('cavcode.exe', 'cavs-mesh.exe')) {
+  # A running model runtime or p2p engine is left alone (CavChat or remote access may be using it): its exe is renamed
+  # below, not overwritten; the runtime stops by itself once idle and the engine with remote access, and the next start
+  # uses the new one.
+  foreach ($name in @('cavcode.exe', 'cavs-mesh.exe', 'cavchat-p2p.exe')) {
     $source = Join-Path $extract $name
     if (-not (Test-Path $source)) { continue }
     $target = Join-Path $installDir $name

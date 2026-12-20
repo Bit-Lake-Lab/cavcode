@@ -28,6 +28,8 @@ export interface ConnectionEvents {
   message(message: Message, size: number): void
   /** The connection died without a planned close: error, close, silence, a bad frame, a peer too slow. Called once. */
   lost(reason: string): void
+  /** An `iroh` connection's route changed: it may carry traffic only while `direct` (DIRECT.md §4.3 step 3). */
+  route?(): void
 }
 
 type State = "new" | "open" | "retired" | "closed"
@@ -66,11 +68,24 @@ export class DirectConnection implements PathTransport {
       data: (chunk) => this.receive(chunk),
       drain: () => this.release(),
       closed: (error) => this.fail(error ? "error" : "closed"),
+      route: () => {
+        if (this.state === "open") this.events?.route?.()
+      },
     })
   }
 
   get alive() {
     return this.state === "new" || this.state === "open"
+  }
+
+  /** Whether traffic may move onto this connection now: always on `lan`; on `iroh` only on an IP path (§4.3). */
+  get direct() {
+    return this.stream.direct !== false
+  }
+
+  /** On `iroh`: whether the peer is on this network or on the internet, for the status (§3.9). */
+  get network() {
+    return this.stream.network ?? undefined
   }
 
   /** Starts delivering messages (what arrived since the handshake first) and the keepalive. */

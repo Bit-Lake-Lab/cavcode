@@ -24,7 +24,7 @@ if (locked) {
 // Windows cannot overwrite a running exe, so the installer renames the old one to *.old; delete those once nothing runs
 // them any more (a copy still running keeps its file, and the next start tries again).
 if (locked && process.platform === "win32") {
-  for (const name of ["cavcode.exe.old", "cavs-mesh.exe.old"]) {
+  for (const name of ["cavcode.exe.old", "cavs-mesh.exe.old", "cavchat-p2p.exe.old"]) {
     try {
       fs.rmSync(path.join(path.dirname(process.execPath), name), { force: true })
     } catch {}

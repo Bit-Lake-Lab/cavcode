@@ -203,17 +203,17 @@ at most one a second per channel, with the path the host writes on.
 
 **Messages.** All carry `"v":1`; a message of another version is ignored.
 
-| `t`              | Direction     | Fields                                    | Host behaviour                                                                                                       |
-| ---------------- | ------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `path.hello`     | client → host | `paths` (`["lan"]`, `iroh` ignored today) | Always answered at once with `path.offer` (an offer or a refusal), on the path the host writes on.                   |
-| `path.offer`     | host → client | `offer`, `secret`, `expires_in`, `lan`    | `lan`: up to 8 `{host, port}`, IP addresses only (3.6.1).                                                            |
-| `path.offer`     | host → client | `refused`                                 | `disabled` (direct off), `unavailable` (no `lan` asked, no address, no port, or the relay is gone), `busy` (4 open). |
-| `path.switch`    | both          | `path` (`relay`, `lan`), `conn?`          | The sender's last message on its current path in that direction (3.6.2).                                             |
-| `path.lost`      | both          | `conn`, `reason`                          | Always on the relay, read at once, never held for ordering (3.6.3).                                                  |
-| `path.resume`    | client → host | `offer`, `proof`                          | Only as the first message of a new channel (3.6.4).                                                                  |
-| `path.resumed`   | host → client | `ok`                                      | The answer to `path.resume`; read at once, like `path.lost`.                                                         |
-| `path.auth`      | both          | `role` (`client`, `host`)                 | Frame 0 of a direct connection in each direction.                                                                    |
-| `path.ping/pong` | both          | none                                      | Keepalive on a direct connection (3.6.3).                                                                            |
+| `t`              | Direction     | Fields                                          | Host behaviour                                                                                                                                             |
+| ---------------- | ------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path.hello`     | client → host | `paths` (`lan`, `iroh`), `iroh?`                | Always answered at once with `path.offer` (an offer or a refusal), on the path the host writes on. `iroh` is `{endpoint_id}`, the client's engine (3.6.5). |
+| `path.offer`     | host → client | `offer`, `secret`, `expires_in`, `lan`, `iroh?` | `lan`: up to 8 `{host, port}`, IP addresses only (3.6.1); `iroh`: `{endpoint_id, relay_url, direct_addrs}` (3.6.5).                                        |
+| `path.offer`     | host → client | `refused`                                       | `disabled` (direct off), `unavailable` (no path asked that the host can offer, no address, or the relay is gone), `busy` (4 open).                         |
+| `path.switch`    | both          | `path` (`relay`, `lan`, `iroh`), `conn?`        | The sender's last message on its current path in that direction (3.6.2).                                                                                   |
+| `path.lost`      | both          | `conn`, `reason`                                | Always on the relay, read at once, never held for ordering (3.6.3).                                                                                        |
+| `path.resume`    | client → host | `offer`, `proof`                                | Only as the first message of a new channel (3.6.4).                                                                                                        |
+| `path.resumed`   | host → client | `ok`                                            | The answer to `path.resume`; read at once, like `path.lost`.                                                                                               |
+| `path.auth`      | both          | `role` (`client`, `host`)                       | Frame 0 of a direct connection in each direction.                                                                                                          |
+| `path.ping/pong` | both          | none                                            | Keepalive on a direct connection (3.6.3).                                                                                                                  |
 
 #### 3.6.1 Connecting
 
@@ -299,11 +299,91 @@ at most one a second per channel, with the path the host writes on.
   connection, with streams and requests intact (no resync needed). Otherwise
   `{ok:false}` and the new channel is an ordinary one.
 
+#### 3.6.5 The `iroh` path
+
+The host runs the p2p engine (`cavchat-p2p`, shipped next to `cavcode`,
+driven over stdin/stdout as in `cavchat-p2p/docs/ENGINE_API.md`) while remote
+access is on and direct connections are on and the relay lists `iroh`, or
+while local sessions are on (3.7). It hands the engine the relay's
+`iroh_relays`, or lets it use iroh's own when there are none. The engine's
+secret key is the computer's device identity: it is kept in the state
+directory (`remote-identity.json`, mode 0600, tied to the account session),
+never logged, and forgotten on sign-out.
+
+- A `path.hello` whose `paths` list `iroh` and that carries the client's
+  `iroh.endpoint_id` (64 lowercase hex digits) gets `iroh` in the offer: the
+  engine's endpoint id, its relay URL and up to 8 direct addresses (no IPv6
+  link-local). At the same time the host tells the engine to let that
+  endpoint in with that offer, for the offer's lifetime and on that channel.
+  A hello without an endpoint id gets no `iroh`.
+- The engine refuses any other endpoint before the host sees a byte. On a
+  stream it lets in, the host reads the same 37-byte preamble as on `lan`
+  but with type `0x03`, and frame 0 under the `iroh` keys; it also checks
+  that the stream comes from the endpoint the client announced and that the
+  engine admitted it for that offer. The rest (single use, 5 s, the host's
+  `path.auth`, siblings closed) is as in 3.6.1, and the engine's allowlist
+  entry is removed as soon as the offer is used or expires, or its channel
+  closes.
+- **Only direct.** An `iroh` connection carries the session only while its
+  route is direct: until then the host does not switch to it, and one that is
+  not direct within 10 s is closed (the session stays on the relay). If the
+  route of a connection in use goes through an iroh relay for 10 s, the host
+  switches back to the relay with a planned switch (3.6.2); a detached
+  session (3.6.4) has no relay to go back to and ends. A route that comes
+  back within 10 s changes nothing.
+- The status and the path report say `iroh`; `cavcode remote status` names it
+  `direct · this network` when the engine reports a private network and
+  `direct · internet` otherwise.
+- QUIC close codes the host uses on engine streams: 0 normal, 1 not allowed,
+  5 shutdown, 6 limit, 7 timeout (DIRECT.md §4).
+
 **Development hosts.** A production host offers only its own addresses and
 reads no override. `cavcode/script/dev-remote-host.ts` passes fixed ones to
 the host it runs: `--advertise` (IP addresses in the ranges above or
 loopback; an address of the computer is listened on itself, any other, such
 as the Android emulator's `10.0.2.2`, on `127.0.0.1`) and `--direct-port`.
+With `--engine [<path>]` it also runs the real engine (`--engine-port`,
+`--iroh-relays`, `--no-local`), and the fake account API signs certificates
+with the contract's test authority, which the host trusts instead of the
+production one; its line on stdout then carries the engine's `endpoint_id`,
+UDP `port` and that `authority`. `CAVCODE_P2P_BIN` points the tests and the
+dev host at a locally built engine.
+
+### 3.7 Local sessions (`cavcode/local/1`)
+
+Defined in DIRECT.md §5. An app of the same account on the same network uses
+the computer without the relay: no channel, no relay socket, just the
+engine. They are on by default and follow `remote on --local | --no-local`
+(`CAVCODE_REMOTE_LOCAL=0` forces them off).
+
+- **Certificate.** While online, the host asks its engine for a proof
+  (`cert_proof` with the account session id), sends it to
+  `POST /v1/remote/certificate`, keeps the answer in the state directory
+  (`remote-certificate.json`, mode 0600, tied to the session and the
+  engine's endpoint) and hands it to the engine with the pinned production
+  authorities. It renews it when less than 3 days are left, at start and
+  every 24 h while online; it forgets it on sign-out, on `4401` and when the
+  engine refuses it. A stored certificate keeps local sessions working while
+  offline.
+- **Revocations.** Every 10 minutes while online the host fetches
+  `GET /v1/remote/revocations` and hands the list to the engine, which closes
+  the local sessions of revoked account sessions (close code 3) and refuses
+  new ones. The list is kept with the certificate.
+- **Discovery.** With a valid certificate the engine advertises the computer
+  on DNS-SD with its name and device id, readable only by devices of the
+  account. Local sessions off clear the engine's certificate (and so the
+  advertisement and every local session); the stored file stays.
+- **Session.** The engine verifies the peer's certificate (same account,
+  role `client`, not expired, not revoked) before the host sees the stream.
+  Messages are a u32 big-endian length and JSON, at most 1 MiB each. The host
+  sends `path.info {name, app_version, device_id}` first; the client must
+  send its own `path.info {name, platform?}` as its first message within 5 s
+  (otherwise close code 7, or 1 for anything else first). Then the tunnel
+  runs as on a channel (section 3, same allowlist and limits), with
+  `path.ping`/`path.pong` after 15 s idle and 45 s of silence as a loss.
+- Local sessions count with the relay's devices toward 8 per host: a local
+  session that would be the ninth device is refused with close code 6. They show in the status with path `local`
+  (`local · without the relay`) and the device id from the certificate.
 
 ---
 

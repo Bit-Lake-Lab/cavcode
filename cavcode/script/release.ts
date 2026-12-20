@@ -4,18 +4,20 @@
 //   bun cavcode/script/release.ts <version> [--targets=darwin-arm64,linux-x64] [--accept-locks] [--skip-checks]
 //                                           [--reuse-builds]   (keep dist/cavcode/build/<target> from an earlier run)
 //
-// 1. Preconditions: cavcode/package.json says <version>; the pinned Mesh binaries exist and match mesh.json.
+// 1. Preconditions: cavcode/package.json says <version>; the pinned Mesh runtime and p2p engine exist and match
+//    mesh.json and p2p.json.
 // 2. Builds each target with upstream's build script (our build hooks apply), each in its own output directory.
 // 3. Signs the macOS binaries ad hoc (no Developer ID yet; Windows ships unsigned).
 // 4. Checks the host binary: --version, then the brand.lock and hosts.lock ratchets.
-// 5. Packages dist/cavcode/assets: one archive per target with cavcode, cavs-mesh, LICENSE, LICENSE.opencode, NOTICE;
+// 5. Packages dist/cavcode/assets: one archive per target with cavcode, cavs-mesh, cavchat-p2p, LICENSE,
+//    LICENSE.opencode, NOTICE;
 //    SHA256SUMS; install.sh and install.ps1. Publish with `cavchatctl cavcode publish <version> dist/cavcode/assets`.
 import { $ } from "bun"
 import { createHash } from "crypto"
 import fs from "fs"
 import path from "path"
 import { brand, hosts, observedBrand, ratchet } from "./locks"
-import { host, meshDist, targets } from "./targets"
+import { host, meshDist, p2pDist, targets } from "./targets"
 
 const root = path.resolve(import.meta.dirname, "..", "..")
 const args = process.argv.slice(2)
@@ -31,22 +33,28 @@ if (!version) {
 
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "cavcode", "package.json"), "utf8"))
 if (pkg.version !== version) throw new Error(`cavcode/package.json is ${pkg.version}, not ${version}`)
-const mesh = JSON.parse(fs.readFileSync(path.join(root, "cavcode", "mesh.json"), "utf8"))
 const selected = option("targets")?.split(",") ?? targets.map((target) => target.name)
 const chosen = targets.filter((target) => selected.includes(target.name))
 if (!chosen.length) throw new Error(`No known target in ${selected.join(", ")}`)
 
-// 1. The pinned runtime
+// 1. The pinned binaries that ship next to cavcode: the Mesh runtime and the p2p engine
 const sha256 = (file: string) => createHash("sha256").update(fs.readFileSync(file)).digest("hex")
-const meshFiles = new Map<string, string>()
-for (const target of chosen) {
-  const pin = mesh.targets?.[target.name]
-  if (!pin) throw new Error(`mesh.json pins no cavs-mesh for ${target.name}; run cavcode/script/bump-mesh.ts <commit>`)
-  const file = path.join(meshDist, mesh.commit, pin.file)
-  if (!fs.existsSync(file)) throw new Error(`Missing ${file}`)
-  if (sha256(file) !== pin.sha256) throw new Error(`${file} does not match the hash pinned in mesh.json`)
-  meshFiles.set(target.name, file)
+/** The pinned version of `name` and its file for each chosen target, checked against the hash in `pinFile`. */
+function pinned(name: string, pinFile: string, dist: string, bump: string) {
+  const pins = JSON.parse(fs.readFileSync(path.join(root, "cavcode", pinFile), "utf8"))
+  const files = new Map<string, string>()
+  for (const target of chosen) {
+    const pin = pins.targets?.[target.name]
+    if (!pin) throw new Error(`${pinFile} pins no ${name} for ${target.name}; run cavcode/script/${bump} <commit>`)
+    const file = path.join(dist, pins.commit, pin.file)
+    if (!fs.existsSync(file)) throw new Error(`Missing ${file}`)
+    if (sha256(file) !== pin.sha256) throw new Error(`${file} does not match the hash pinned in ${pinFile}`)
+    files.set(target.name, file)
+  }
+  return { name, version: pins.version as string, files }
 }
+const mesh = pinned("cavs-mesh", "mesh.json", meshDist, "bump-mesh.ts")
+const companions = [mesh, pinned("cavchat-p2p", "p2p.json", p2pDist, "bump-p2p.ts")]
 
 const out = path.join(root, "dist", "cavcode")
 const builds = path.join(out, "build")
@@ -91,12 +99,15 @@ for (const target of chosen) {
   fs.mkdirSync(directory, { recursive: true })
   const binary = path.join(directory, `cavcode${target.exe}`)
   fs.copyFileSync(path.join(builds, target.name, target.output, "bin", `cavcode${target.exe}`), binary)
-  const runtime = path.join(directory, `cavs-mesh${target.exe}`)
-  fs.copyFileSync(meshFiles.get(target.name)!, runtime)
-  fs.chmodSync(binary, 0o755)
-  fs.chmodSync(runtime, 0o755)
+  const executables = [binary]
+  for (const companion of companions) {
+    const file = path.join(directory, `${companion.name}${target.exe}`)
+    fs.copyFileSync(companion.files.get(target.name)!, file)
+    executables.push(file)
+  }
+  for (const file of executables) fs.chmodSync(file, 0o755)
   if (target.os === "darwin")
-    for (const file of [binary, runtime])
+    for (const file of executables)
       await $`codesign --force --sign - --options runtime --entitlements ${entitlements} ${file}`.quiet()
   fs.copyFileSync(path.join(root, "cavcode", "LICENSE"), path.join(directory, "LICENSE"))
   fs.copyFileSync(path.join(root, "LICENSE"), path.join(directory, "LICENSE.opencode"))

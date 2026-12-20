@@ -54,6 +54,9 @@ export function printStatus() {
   const direct = Settings.directEnabled(settings)
   line(`Direct connections: ${direct ? "on" : "off"}`)
   if (!direct && process.env.CAVCODE_REMOTE_DIRECT === "0") line(style.dim("CAVCODE_REMOTE_DIRECT=0 keeps them off."))
+  const local = Settings.localEnabled(settings)
+  line(`Local sessions: ${local ? (status?.advertised ? "on, found by the apps on this network" : "on") : "off"}`)
+  if (!local && process.env.CAVCODE_REMOTE_LOCAL === "0") line(style.dim("CAVCODE_REMOTE_LOCAL=0 keeps them off."))
   if (status?.devices.length) {
     line("")
     table([
@@ -80,4 +83,9 @@ export function setEnabled(enabled: boolean) {
 /** Direct connections on or off (`remote on --direct | --no-direct`); the running host follows within a second. */
 export function setDirect(direct: boolean) {
   Settings.update((current) => ({ ...current, remote: { ...current.remote, direct } }))
+}
+
+/** Local sessions on or off (`remote on --local | --no-local`); the running host follows within a second. */
+export function setLocal(local: boolean) {
+  Settings.update((current) => ({ ...current, remote: { ...current.remote, local } }))
 }

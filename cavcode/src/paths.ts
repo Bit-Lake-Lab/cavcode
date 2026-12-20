@@ -71,6 +71,14 @@ export const Paths = {
   get remote() {
     return path.join(Global.Path.state, "remote.json")
   },
+  /** This computer's p2p device key (cavchat-cloud docs/DIRECT.md §5.1). Mode 0600; gone on sign-out. */
+  get remoteIdentity() {
+    return path.join(Global.Path.state, "remote-identity.json")
+  },
+  /** Its device certificate, discovery key and the last revocation list (DIRECT.md §5.2). Mode 0600; gone on sign-out. */
+  get remoteCertificate() {
+    return path.join(Global.Path.state, "remote-certificate.json")
+  },
   /** CavCode's own log files (upstream's log directory). */
   get log() {
     return Global.Path.log

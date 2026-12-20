@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Peer-to-peer connections: a CavChat app that is not on the same network can
+  now connect to this computer directly across the internet, through the
+  `cavchat-p2p` connection engine installed next to `cavcode`. The engine lets
+  in only the device the app announced through the encrypted relay channel,
+  once, and the session uses the connection only while it is really direct;
+  otherwise it stays on the relay. `cavcode remote status` shows
+  `direct · internet` (or `direct · this network`).
+- Local sessions: the apps of your account on the same network find this
+  computer by themselves and use it without the relay, so they keep working
+  when the internet or the relay is down. Both sides prove with a device
+  certificate from your account that they belong to it, so devices of other
+  accounts can neither find nor reach the computer; signing out on a device
+  ends its local sessions. On by default; `cavcode remote on --no-local` turns
+  them off and `--local` turns them on again.
 - Direct connections: a device that moves back to the relay and closes its
   direct connection right away no longer loses its open event streams.
 

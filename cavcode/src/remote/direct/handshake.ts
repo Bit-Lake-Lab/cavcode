@@ -1,13 +1,13 @@
 // The host's side of a direct connection's handshake (DIRECT.md §3.5 steps 2–3), on any byte stream: the preamble
 // names an open offer, and frame 0 opens with that offer's keys and says `path.auth` from the client. Anything else
-// closes the stream without an answer. The same code checks `lan` sockets and, later, `iroh` streams.
+// closes the stream without an answer. The same code checks `lan` sockets and `iroh` streams.
 import type { Clock, Timer } from "./clock"
 import type { Verified } from "./connection"
 import { FrameDecoder, FrameOpener, FrameSealer } from "./frames"
 import { connectionKeys, resumeKey } from "./keys"
 import type { Offer, OfferOwner, OfferRegistry } from "./offers"
 import { decodePathPreamble, pathPreambleLength, preambleType, preambleTypes } from "./preamble"
-import { type DirectKind, kinds, limits, version } from "./protocol"
+import { closeCodes, type DirectKind, kinds, limits, version } from "./protocol"
 import type { ByteStream } from "./stream"
 
 /**
@@ -126,7 +126,13 @@ export class PathHandshake<O extends OfferOwner> {
 
   private fail(reason: HandshakeFailure) {
     if (this.done) return
-    this.stream.destroy()
+    this.stream.destroy(
+      reason === "timeout"
+        ? closeCodes.timeout
+        : reason === "proof" || reason === "sibling"
+          ? closeCodes.notAllowed
+          : closeCodes.normal,
+    )
     this.settle({ ok: false, reason })
   }
 

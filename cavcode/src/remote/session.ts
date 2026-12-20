@@ -8,6 +8,7 @@ import { Outbox } from "./direct/outbox"
 import type { PathTransport } from "./direct/paths"
 import {
   authMessage,
+  helloEndpoint,
   helloPaths,
   isPathMessage,
   kinds,
@@ -78,6 +79,8 @@ export class RemoteSession implements DirectOwner {
   private readonly gone = new Set<string>()
   /** Waits for the client's side of a planned switch back the host started (§3.6). */
   private switchBack?: Timer
+  /** `iroh` connections off a direct path, each with the time it has left to get back on one (§4.3 step 3). */
+  private readonly offDirect = new Map<string, Timer>()
 
   constructor(
     private readonly context: SessionContext,
@@ -112,10 +115,12 @@ export class RemoteSession implements DirectOwner {
   }
 
   get device(): RemoteDevice {
+    const network = this.connections.get(this.outbox.path.id)?.network
     return {
       ...this.info,
       session: this.id,
       path: this.path,
+      ...(network ? { network } : {}),
       ...(this.lifecycle.name === "detached" ? { detached: true } : {}),
     }
   }
@@ -143,10 +148,14 @@ export class RemoteSession implements DirectOwner {
     connection.start({
       message: (message, size) => this.fromDirect(connection, message, size),
       lost: (reason) => this.connectionLost(connection, reason),
+      route: () => this.routeChanged(connection),
     })
     void connection.write([JSON.stringify(authMessage("host"))]).catch(() => {})
     this.latest = connection
-    void this.outbox.switchTo(connection, JSON.stringify(switchMessage(connection.kind, connection.id)))
+    // Only direct (§4.3 step 3): an `iroh` connection still on an iroh relay carries nothing until it is direct.
+    if (connection.direct)
+      void this.outbox.switchTo(connection, JSON.stringify(switchMessage(connection.kind, connection.id)))
+    else this.awaitDirect(connection)
   }
 
   /** The host's relay socket closed with `code` (§3.8). */
@@ -178,27 +187,21 @@ export class RemoteSession implements DirectOwner {
    */
   directDisabled() {
     if (this.lifecycle.name === "detached") return this.close()
-    if (this.outbox.destination.kind !== "relay") {
-      this.latest = undefined
-      void this.outbox.switchTo(this.relayPath, JSON.stringify(switchMessage("relay")))
-    }
-    if (this.inbox.reading === RELAY || this.switchBack) return
-    this.switchBack = this.context.clock.after(this.context.timing.switchBack, () => {
-      this.switchBack = undefined
-      if (this.inbox.reading !== RELAY) this.connections.get(this.inbox.reading)?.fail("timeout")
-    })
+    this.planSwitchBack()
   }
 
   close() {
     if (this.lifecycle.name === "closed") return
     this.lifecycle = new Closed()
     this.switchBack?.cancel()
+    this.clearOffDirect()
     this.tunnel.close()
     this.outbox.close()
     for (const connection of this.connections.values()) connection.close()
     this.connections.clear()
     this.latest = undefined
     this.context.direct.offers.revoke(this)
+    if (this.relay) this.context.direct.channelClosed(this.relay.id)
     this.relay?.close()
     this.relay = undefined
     this.context.closed(this)
@@ -211,7 +214,10 @@ export class RemoteSession implements DirectOwner {
     this.context.changed()
   }
 
-  /** @internal */ dropRelay() {
+  /** @internal The relay socket closed: the channel is gone, and so are its offers and allowlist entries (§4.2). */
+  dropRelay() {
+    this.context.direct.offers.revoke(this)
+    if (this.relay) this.context.direct.channelClosed(this.relay.id)
     this.relay?.close()
     this.relay = undefined
   }
@@ -313,7 +319,7 @@ export class RemoteSession implements DirectOwner {
     const paths = helloPaths(message)
     if (!paths) return
     const reply = this.lifecycle.offers
-      ? await this.context.direct.offer(this, paths)
+      ? await this.context.direct.offer(this, { paths, endpoint: helloEndpoint(message) })
       : refusalMessage(this.context.direct.isEnabled ? "unavailable" : "disabled")
     if (this.lifecycle.name !== "closed") await this.outbox.send([JSON.stringify(reply)])
   }
@@ -391,6 +397,8 @@ export class RemoteSession implements DirectOwner {
 
   /** The end of a planned switch: both directions go on where they were switching to, with nothing lost or reset. */
   private ended(connection: DirectConnection) {
+    this.offDirect.get(connection.id)?.cancel()
+    this.offDirect.delete(connection.id)
     this.connections.delete(connection.id)
     this.remember(connection.id)
     if (this.latest === connection) this.latest = undefined
@@ -430,6 +438,72 @@ export class RemoteSession implements DirectOwner {
     this.latest = undefined
     this.switchBack?.cancel()
     this.switchBack = undefined
+    this.clearOffDirect()
+  }
+
+  /**
+   * Back to the relay with a planned switch (§3.6): direct connections turned off, or an `iroh` connection stuck on an
+   * iroh relay. A client that has not switched its own direction back within 10 s has lost the connection.
+   */
+  private planSwitchBack() {
+    if (this.outbox.destination.kind !== "relay") {
+      this.latest = undefined
+      void this.outbox.switchTo(this.relayPath, JSON.stringify(switchMessage("relay")))
+    }
+    if (this.inbox.reading === RELAY || this.switchBack) return
+    this.switchBack = this.context.clock.after(this.context.timing.switchBack, () => {
+      this.switchBack = undefined
+      if (this.inbox.reading !== RELAY) this.connections.get(this.inbox.reading)?.fail("timeout")
+    })
+  }
+
+  // --- The only-direct rule of `iroh` (§4.3 step 3).
+
+  /** A connection off a direct path has `directWait` to get on one; the timer runs once per stretch off it. */
+  private awaitDirect(connection: DirectConnection) {
+    if (this.offDirect.has(connection.id)) return
+    this.offDirect.set(
+      connection.id,
+      this.context.clock.after(this.context.timing.directWait, () => {
+        this.offDirect.delete(connection.id)
+        if (this.connections.get(connection.id) === connection && !connection.direct) this.notDirect(connection)
+      }),
+    )
+  }
+
+  private routeChanged(connection: DirectConnection) {
+    if (this.connections.get(connection.id) !== connection || !connection.alive) return
+    if (!connection.direct) {
+      this.awaitDirect(connection)
+      return this.context.changed()
+    }
+    this.offDirect.get(connection.id)?.cancel()
+    this.offDirect.delete(connection.id)
+    // Direct now: the connection the host chose last takes its direction, if it is not there yet.
+    if (connection === this.latest && this.lifecycle.name === "attached" && this.outbox.destination !== connection)
+      void this.outbox.switchTo(connection, JSON.stringify(switchMessage(connection.kind, connection.id)))
+    this.context.changed()
+  }
+
+  /**
+   * An `iroh` connection was off a direct path for `directWait`: one that carries nothing closes; one in use goes back
+   * to the relay with a planned switch and closes once both directions are back (a detached session has no relay to
+   * go back to, so it ends).
+   */
+  private notDirect(connection: DirectConnection) {
+    this.context.log(`remote device ${this.info.name}: the internet connection is not direct, back on the relay`)
+    const carrying = this.outbox.path === connection || this.outbox.destination === connection
+    if (!carrying && this.inbox.reading !== connection.id) {
+      if (this.latest === connection) this.latest = undefined
+      return this.retireUnused()
+    }
+    if (this.lifecycle.name === "detached") return this.close()
+    this.planSwitchBack()
+  }
+
+  private clearOffDirect() {
+    for (const timer of this.offDirect.values()) timer.cancel()
+    this.offDirect.clear()
   }
 }
 

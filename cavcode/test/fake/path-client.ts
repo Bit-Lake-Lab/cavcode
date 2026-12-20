@@ -1,7 +1,9 @@
-// The app's side of cavcode-path/1 (cavchat-cloud docs/DIRECT.md §3) over a real relay channel and a real TCP socket:
-// used by the tests and as a reference for the apps. It is written apart from the host's code (only the crypto
-// primitives are shared, and the contract's vectors check those), so the two sides check each other.
+// The app's side of cavcode-path/1 (cavchat-cloud docs/DIRECT.md §3, §4) over a real relay channel and a real TCP
+// socket or a real p2p engine stream: used by the tests and as a reference for the apps. It is written apart from the
+// host's code (only the crypto primitives and the engine's process wrapper are shared, and the contract's vectors
+// check the crypto), so the two sides check each other.
 import net from "net"
+import type { P2PClient } from "./p2p-client"
 import { Cipher, deriveKeys, fromBase64url, generate, toBase64url } from "../../src/remote/crypto"
 import { FrameDecoder, FrameOpener, FrameSealer } from "../../src/remote/direct/frames"
 import { connectionKeys, randomBytes, resumeKey, resumeProof } from "../../src/remote/direct/keys"
@@ -28,10 +30,14 @@ interface Relay {
 }
 
 interface Direct {
+  readonly kind: "lan" | "iroh"
   readonly conn: string
   readonly offer: string
   readonly resumeKey: Uint8Array
-  readonly socket: net.Socket
+  write(bytes: Uint8Array): void
+  /** Flushes, then closes. */
+  end(): void
+  destroy(): void
   readonly sealer: FrameSealer
   readonly opener: FrameOpener
   readonly closed: Promise<void>
@@ -161,7 +167,7 @@ export class PathClient {
   /** Sends one message on the current path (relay or direct), in order. */
   send(message: Json) {
     if (this.out === "direct" && this.direct && !this.direct.dead) {
-      this.direct.socket.write(this.direct.sealer.seal(JSON.stringify(message)))
+      this.direct.write(this.direct.sealer.seal(JSON.stringify(message)))
       return Promise.resolve()
     }
     return this.sendRelay(message)
@@ -176,10 +182,10 @@ export class PathClient {
 
   // --- Direct path.
 
-  /** `path.hello`, resolving with the host's `path.offer`. */
-  async hello(paths: readonly string[] = ["lan"]) {
+  /** `path.hello`, resolving with the host's `path.offer`; with `iroh`, the client's endpoint goes with it (§4.2). */
+  async hello(paths: readonly string[] = ["lan"], endpoint?: string) {
     const answer = this.waitFor((message) => message.t === "path.offer")
-    await this.send({ t: "path.hello", v: 1, paths })
+    await this.send({ t: "path.hello", v: 1, paths, ...(endpoint ? { iroh: { endpoint_id: endpoint } } : {}) })
     return answer
   }
 
@@ -190,21 +196,92 @@ export class PathClient {
   async connectLan(offer: Json, options: { tamper?: boolean; candidate?: { host: string; port: number } } = {}) {
     const candidate = options.candidate ?? offer.lan[0]
     const conn = randomBytes(16)
-    const offerBytes = fromBase64url(offer.offer)
-    const secret = fromBase64url(offer.secret)
-    const keys = connectionKeys(secret, offerBytes, conn, "lan")
     const socket = net.connect({ host: candidate.host, port: candidate.port })
     await new Promise<void>((resolve, reject) => {
       socket.once("connect", () => resolve())
       socket.once("error", reject)
     })
+    socket.on("error", () => {})
+    const direct = await this.handshake(
+      "lan",
+      offer,
+      conn,
+      {
+        write: (bytes) => void socket.write(bytes),
+        end: () => void socket.end(),
+        destroy: () => void socket.destroy(),
+        listen: (onData, onClose) => {
+          socket.on("data", onData)
+          socket.on("close", onClose)
+        },
+      },
+      options.tamper,
+    )
+    await this.sendRelay({ t: "path.switch", v: 1, path: "lan", conn: direct.conn })
+    this.out = "direct"
+    return direct.conn
+  }
+
+  /**
+   * Connects to the offer's p2p endpoint like the app (§4.3): dials it with the offer's hints through the client's
+   * engine, writes the preamble (`0x03`) and frame 0, reads the host's `path.auth`, waits for a direct path (10 s),
+   * then writes `path.switch` on the relay (unless `switch` is false).
+   */
+  async connectIroh(offer: Json, client: P2PClient, options: { tamper?: boolean; switch?: boolean } = {}) {
+    const stream = await client.dialPath(offer.iroh)
+    const conn = randomBytes(16)
+    const direct = await this.handshake(
+      "iroh",
+      offer,
+      conn,
+      {
+        write: (bytes) => stream.write(bytes),
+        end: () => stream.end(),
+        destroy: () => stream.destroy(),
+        listen: (onData, onClose) =>
+          stream.listen({ data: (chunk) => onData(Buffer.from(chunk)), drain: () => {}, closed: () => onClose() }),
+      },
+      options.tamper,
+    )
+    const deadline = Date.now() + 10_000
+    while (!stream.direct && Date.now() < deadline) await Bun.sleep(50)
+    if (!stream.direct) {
+      direct.destroy()
+      this.direct = undefined
+      throw new Error("no direct path within 10 s")
+    }
+    if (options.switch === false) return { conn: direct.conn, stream }
+    await this.sendRelay({ t: "path.switch", v: 1, path: "iroh", conn: direct.conn })
+    this.out = "direct"
+    return { conn: direct.conn, stream }
+  }
+
+  /** Preamble and frame 0 on a fresh byte stream, resolving once the host's `path.auth` opens with the offer's keys. */
+  private async handshake(
+    kind: "lan" | "iroh",
+    offer: Json,
+    conn: Uint8Array,
+    pipe: {
+      write(bytes: Uint8Array): void
+      end(): void
+      destroy(): void
+      listen(onData: (chunk: Buffer) => void, onClose: () => void): void
+    },
+    tamper?: boolean,
+  ) {
+    const offerBytes = fromBase64url(offer.offer)
+    const secret = fromBase64url(offer.secret)
+    const keys = connectionKeys(secret, offerBytes, conn, kind)
     let resolveClosed!: () => void
     const closed = new Promise<void>((resolve) => (resolveClosed = resolve))
     const direct: Direct = {
+      kind,
       conn: toBase64url(conn),
       offer: offer.offer,
       resumeKey: resumeKey(secret, offerBytes),
-      socket,
+      write: pipe.write,
+      end: pipe.end,
+      destroy: pipe.destroy,
       sealer: new FrameSealer(keys.frameC2H),
       opener: new FrameOpener(keys.frameH2C),
       closed,
@@ -218,39 +295,46 @@ export class PathClient {
       refused = reject
     })
     let gotAuth = false
-    socket.on("data", (chunk) => {
-      for (const body of decoder.push(chunk)) {
-        const { message } = direct.opener.open(body)
-        if (!gotAuth) {
-          if (message.t !== "path.auth" || message.role !== "host") return refused(new Error("bad host auth"))
-          gotAuth = true
-          authed()
-          continue
+    pipe.listen(
+      (chunk) => {
+        for (const body of decoder.push(chunk)) {
+          const { message } = direct.opener.open(body)
+          if (!gotAuth) {
+            if (message.t !== "path.auth" || message.role !== "host") return refused(new Error("bad host auth"))
+            gotAuth = true
+            authed()
+            continue
+          }
+          this.fromDirect(direct, message)
         }
-        this.fromDirect(direct, message)
-      }
-    })
-    socket.on("close", () => {
-      direct.dead = true
-      resolveClosed()
-      if (!gotAuth) refused(new Error("closed before the host answered"))
-    })
-    socket.on("error", () => {})
-    socket.write(encodePathPreamble("lan", offerBytes, conn))
-    const frame0 = direct.sealer.seal(JSON.stringify({ t: "path.auth", v: 1, role: "client" }))
-    if (options.tamper) frame0[frame0.length - 1]! ^= 1
-    socket.write(frame0)
-    await auth
+      },
+      () => {
+        direct.dead = true
+        resolveClosed()
+        if (!gotAuth) refused(new Error("closed before the host answered"))
+      },
+    )
+    // The host switches as soon as it verified frame 0, and its switch on the relay can arrive before its `path.auth`
+    // here: the connection must be known by its `conn` from the preamble on.
+    const previous = this.direct
     this.direct = direct
-    await this.sendRelay({ t: "path.switch", v: 1, path: "lan", conn: direct.conn })
-    this.out = "direct"
-    return direct.conn
+    pipe.write(encodePathPreamble(kind, offerBytes, conn))
+    const frame0 = direct.sealer.seal(JSON.stringify({ t: "path.auth", v: 1, role: "client" }))
+    if (tamper) frame0[frame0.length - 1]! ^= 1
+    pipe.write(frame0)
+    try {
+      await auth
+    } catch (error) {
+      if (this.direct === direct) this.direct = previous
+      throw error
+    }
+    return direct
   }
 
   /** A planned move back to the relay (§3.6): the last frame on the direct connection says so. */
   switchToRelay() {
     if (this.out !== "direct" || !this.direct) return
-    this.direct.socket.write(this.direct.sealer.seal(JSON.stringify({ t: "path.switch", v: 1, path: "relay" })))
+    this.direct.write(this.direct.sealer.seal(JSON.stringify({ t: "path.switch", v: 1, path: "relay" })))
     this.out = "relay"
   }
 
@@ -259,7 +343,7 @@ export class PathClient {
     const direct = this.direct
     if (!direct) return
     direct.dead = true
-    direct.socket.destroy()
+    direct.destroy()
     await direct.closed
     if (report) await this.sendRelay({ t: "path.lost", v: 1, conn: direct.conn, reason: "test" })
     this.resetToRelay()
@@ -279,7 +363,7 @@ export class PathClient {
     this.relay = relay
     const resumed = await answer
     if (!resumed.ok) {
-      direct.socket.destroy()
+      direct.destroy()
       this.direct = undefined
       this.out = "relay"
       this.reading = "relay"
@@ -288,7 +372,7 @@ export class PathClient {
   }
 
   close() {
-    this.direct?.socket.destroy()
+    this.direct?.destroy()
     this.relay.socket.close(1000)
   }
 
@@ -302,7 +386,7 @@ export class PathClient {
       this.notify(message)
       if (this.direct && message.conn === this.direct.conn) {
         this.direct.dead = true
-        this.direct.socket.destroy()
+        this.direct.destroy()
         this.resetToRelay()
       }
       return
@@ -318,8 +402,7 @@ export class PathClient {
 
   private fromDirect(direct: Direct, message: Json) {
     if (direct !== this.direct) return
-    if (message.t === "path.ping")
-      return direct.socket.write(direct.sealer.seal(JSON.stringify({ t: "path.pong", v: 1 })))
+    if (message.t === "path.ping") return direct.write(direct.sealer.seal(JSON.stringify({ t: "path.pong", v: 1 })))
     if (message.t === "path.pong") return
     if (this.reading !== "direct") return void this.heldDirect.push(message)
     this.dispatch(message)
@@ -336,7 +419,7 @@ export class PathClient {
         // Both directions back: the client may close the connection.
         if (this.out === "relay" && this.direct) {
           this.direct.dead = true
-          this.direct.socket.end()
+          this.direct.end()
         }
       } else if (this.direct && message.conn === this.direct.conn) {
         this.reading = "direct"

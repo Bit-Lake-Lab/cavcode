@@ -108,9 +108,10 @@ tar -xzf "$tmp/$file" -C "$tmp/extract"
 [ -f "$tmp/extract/cavcode" ] || fail "The archive does not contain cavcode"
 
 mkdir -p "$install_dir"
-# A running model runtime is left alone (CavChat may be using it): the rename below keeps its file, and it stops by
-# itself once idle; the next request after that starts the new one.
-for binary in cavcode cavs-mesh; do
+# A running model runtime or p2p engine is left alone (CavChat or remote access may be using it): the rename below
+# keeps its file; the runtime stops by itself once idle and the engine with remote access, and the next start uses the
+# new one.
+for binary in cavcode cavs-mesh cavchat-p2p; do
   [ -f "$tmp/extract/$binary" ] || continue
   chmod 755 "$tmp/extract/$binary"
   if [ "$os" = darwin ]; then xattr -d com.apple.quarantine "$tmp/extract/$binary" >/dev/null 2>&1 || true; fi

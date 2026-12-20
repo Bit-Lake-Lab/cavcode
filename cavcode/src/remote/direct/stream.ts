@@ -1,5 +1,5 @@
-// The byte stream a direct connection runs on: a TCP socket for `lan`, later a stream the p2p engine hands over for
-// `iroh`. The handshake and the connection only see this interface.
+// The byte stream a direct connection runs on: a TCP socket for `lan`, a QUIC stream of the p2p engine for `iroh`
+// (p2p/stream.ts). The handshake and the connection only see this interface.
 import type net from "net"
 
 export interface StreamHandlers {
@@ -8,6 +8,8 @@ export interface StreamHandlers {
   drain(): void
   /** The stream closed, by either side, with the error that closed it if any. Called once. */
   closed(error?: Error): void
+  /** The stream's route changed (an `iroh` stream: direct, through an iroh relay, or none). */
+  route?(): void
 }
 
 export interface ByteStream {
@@ -15,10 +17,17 @@ export interface ByteStream {
   /** Bytes written and not yet handed to the network. */
   readonly buffered: number
   write(bytes: Uint8Array): void
+  /**
+   * Whether traffic may move onto this stream now: always for a LAN socket; for an `iroh` stream, only while its
+   * connection is on an IP path and not through an iroh relay (DIRECT.md §4.3 step 3).
+   */
+  readonly direct?: boolean
+  /** On an `iroh` stream on a direct path: whether the peer's address is on this network or on the internet. */
+  readonly network?: "private" | "public" | null
   /** Flushes what is queued, then closes. */
   end(): void
-  /** Closes at once. */
-  destroy(): void
+  /** Closes at once; an `iroh` stream tells the peer why with a close code (DIRECT.md §4.3). */
+  destroy(code?: number): void
   /** Sets the handlers; a later call replaces them (the handshake hands the stream to the connection). */
   listen(handlers: StreamHandlers): void
 }
