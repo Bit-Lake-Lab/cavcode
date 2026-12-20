@@ -17,8 +17,9 @@ const { Mesh, Tuning } = await import("../src/mesh/ensure")
 const { MeshClient } = await import("../src/mesh/client")
 const { MeshEvents, Tuning: EventTuning } = await import("../src/mesh/events")
 const { Paths } = await import("../src/paths")
-// The fake runtime CavCode starts here serves API level 1, the level the shared store needs.
+// The fake runtime CavCode starts here serves API level 1, the level the shared store needs, with model sources.
 Tuning.api = 1
+Tuning.features = ["sources"]
 Tuning.upgradeRetryMs = 1_500
 EventTuning.stateCheckMs = 100
 
@@ -122,6 +123,36 @@ test("an older busy runtime is used as it is, and replaced once it is idle", asy
   expect(replaced.api).toBe(1)
 })
 
+test("a runtime from before model sources is replaced when idle, like an older level", async () => {
+  // CavChat's runtime of API level 1 without `sources`: it would serve a hub's catalog.
+  const runtime = await other({ FAKE_MESH_API: "1", FAKE_MESH_FEATURES: "" })
+  expect(Mesh.older({ api: 1, features: [] })).toBe(true)
+  expect(Mesh.older({ api: 1, features: ["sources"] })).toBe(false)
+  expect(Mesh.older({ api: 2 })).toBe(false)
+  const endpoint = await Mesh.ensure()
+  expect(endpoint.pid).not.toBe(runtime.pid)
+  expect(endpoint.features).toEqual(["sources"])
+  expect(endpoint.importer).toBe(1)
+})
+
+test("a busy runtime from before model sources is used as it is: its catalog, phases and no licence route", async () => {
+  const runtime = await other({ FAKE_MESH_API: "1", FAKE_MESH_FEATURES: "", FAKE_MESH_BUSY: "1" })
+  const endpoint = await Mesh.ensure()
+  expect(endpoint.pid).toBe(runtime.pid)
+  expect(endpoint.features).toEqual([])
+  const info = await MeshClient.catalogInfo()
+  expect(info.version).toBeUndefined()
+  expect(info.models[0]).toMatchObject({ id: "tiny-test", installed_version: null })
+  const seen: string[] = []
+  await MeshClient.pull("tiny-test", { onProgress: (progress) => seen.push(MeshClient.phaseLabel(progress.phase)) })
+  expect([...new Set(seen)]).toEqual(["preparing", "downloading", "verifying", "unpacking"])
+  expect(await MeshClient.license("tiny-test")).toBeUndefined()
+  await fetch(`${runtime.url}/_fake/busy`, { method: "POST", body: JSON.stringify({ busy: false }) })
+  runtime.kill()
+  // The next upgrade check waits this long after a busy runtime; the tests after this one need it now.
+  await Bun.sleep(Tuning.upgradeRetryMs + 50)
+})
+
 test("an api 1 runtime with work in progress is not idle", async () => {
   const runtime = await other({ FAKE_MESH_API: "1", FAKE_MESH_BUSY: "1" })
   expect(await Mesh.idle((await Mesh.current())!)).toBe(false)
@@ -161,7 +192,7 @@ test("downloads and removals made by another client reach CavCode's list through
   // CavChat downloads a model both apps list.
   await raw("POST", "/v1/models/pull", { model: "tiny-test" })
   await until(() => MeshClient.cached().models.some((model) => model.id === "tiny-test"), "the installed event")
-  expect(pulls).toContain("Tiny Test:downloading")
+  expect(pulls).toContain("Tiny Test:download")
   expect(done).toEqual(["tiny-test"])
 
   // CavChat downloads models of its own: same store, listed apart, and offered only when they call tools.
