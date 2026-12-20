@@ -23,7 +23,9 @@ pull`, `cavcode models` and the interface's footer.
   (`{"catalog": "<url or path>"}`, or `"hub"`), as CavChat reads it.
 - A model runtime from before these changes is replaced by CavCode's own once
   it is idle.
-- cavs-mesh 0.8.0 (catalog v5, installs from publishers).
+- Models installed before this version stay installed as they are: nothing is
+  downloaded again.
+- cavs-mesh 0.8.1 (catalog v5, installs from publishers).
 
 ## 0.2.5
 
