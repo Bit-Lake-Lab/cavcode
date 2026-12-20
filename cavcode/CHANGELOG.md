@@ -1,6 +1,6 @@
 # CavCode releases
 
-## Unreleased
+## 0.2.6
 
 - Models come from their publishers: the model list is CavChat's catalog, and
   installing a model downloads it from Ollama or Hugging Face, checks it and
