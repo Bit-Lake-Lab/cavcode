@@ -611,7 +611,16 @@ but with a dynamic endpoint:
   `404 model_not_installed` (also what a request gets when CavChat removed the
   model meanwhile) becomes a session error that says "Download it with
   /download" and refreshes the cache. `400 context_length_exceeded` maps to
-  `ContextOverflow` so compaction runs.
+  `ContextOverflow` so compaction runs. `409 MESH-E-RECONVERT` (cavs-mesh 0.9.7
+  onward: the installed copy was converted by an older importer than its entry
+  accepts, SOURCES.md §6) is handled in the `http.response` hook with the same
+  rule as CavChat: a copy kept as it is (`convert.type` `keep`, no Ollama
+  per-tensor `layers.files`) is converted again from the store, nothing
+  downloaded, with `POST /v1/models/pull {"model", "reconvert": true}`, and the
+  request is sent again (requests that meet the same refusal wait for the same
+  conversion). Any other would download the model again, and CavCode never
+  downloads without being asked: the session error says so, with the size, and
+  how to start it ("choose it in /download, or run: cavcode models pull <id>").
 - **Stopping.** Only an idle runtime is stopped by `cavcode upgrade` and
   `cavcode uninstall` (`Mesh.stopIfIdle`); CavChat may be answering on it. The
   installers no longer kill it either: they swap the binaries by rename
@@ -905,6 +914,16 @@ commands are dropped and reported):
     the features unknown nothing is marked, and a malformed `requires` is
     ignored: the runtime still refuses what it cannot install, and CavCode
     explains that refusal the same way.
+  - **Convert again** (`reconvert: true`, SOURCES.md §6): an installed copy
+    from an older importer. `cavcode models` and `/download` say "converts
+    again when used (nothing to download)" for a copy kept as it is, else
+    "convert again · downloads 575 MB" (the version's `download_bytes`; "it
+    again" when the installed version is older than the catalog's).
+    `cavcode models pull <id>` converts it again ("Converting <name> again
+    (downloads 575 MB) from <publisher>"); in `/download` picking a row that
+    downloads converts it. An update takes precedence: it converts as it
+    installs. `--json` passes `reconvert` and gives `downloads_bytes` (0 for a
+    conversion from the store).
   - CavChat's models live in the same store. Since 0.2.1 the ones installed
     are listed apart, as "Also installed (from CavChat)", in `cavcode models`
     and the `/download` dialog, so both apps show the same models: those that
@@ -1158,7 +1177,7 @@ company's ticket desk, through its widget endpoint
 
 ```json
 {
-  "version": "0.9.4",
+  "version": "0.9.9",
   "commit": "<cavs-mesh commit>",
   "api": 1,
   "importer": 1,

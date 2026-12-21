@@ -25,28 +25,33 @@ import {
 
 function download(context: Plugin.Context, entry: CatalogModel) {
   const name = entry.name ?? entry.id
-  const size = MeshClient.formatBytes(MeshClient.downloadSize(entry))
-  const update = entry.installed && entry.update_available
-  const from = MeshClient.publisher(entry)
-  context.ui.toast.show({
-    message: `${entry.installed ? "Updating" : "Installing"} ${name}${size ? ` (${update ? `downloads ${size}` : size})` : ""}${from ? ` from ${from}` : ""}`,
-  })
-  startDownload(entry.id, name, (error) => {
-    if (error) {
+  const reconvert = MeshClient.convertsAgain(entry)
+  context.ui.toast.show({ message: MeshClient.pullLine(entry) })
+  startDownload(
+    entry.id,
+    name,
+    (error) => {
+      if (error) {
+        context.ui.toast.show({
+          variant: "error",
+          title: reconvert ? `${name} was not converted again` : `${name} was not installed`,
+          message: MeshClient.explain(error, entry, againInDownload),
+          duration: 15_000,
+        })
+        return
+      }
       context.ui.toast.show({
-        variant: "error",
-        title: `${name} was not installed`,
-        message: MeshClient.explain(error, entry, againInDownload),
-        duration: 15_000,
+        variant: "success",
+        message: `${name} is ready${Settings.read().model === entry.id ? " and is the default model" : ""}`,
       })
-      return
-    }
-    context.ui.toast.show({
-      variant: "success",
-      message: `${name} is ready${Settings.read().model === entry.id ? " and is the default model" : ""}`,
-    })
-    void context.attention.notify({ title: "CavCode", message: `${name} is ready`, notification: { when: "blurred" } })
-  })
+      void context.attention.notify({
+        title: "CavCode",
+        message: `${name} is ready`,
+        notification: { when: "blurred" },
+      })
+    },
+    { reconvert },
+  )
 }
 
 async function loadCatalog(context: Plugin.Context) {
@@ -170,8 +175,11 @@ async function showCatalog(context: Plugin.Context) {
   }
   const name = picked.name ?? picked.id
   const newer = MeshClient.needsNewer(picked, info)
-  // An installed model is chosen; an update is installed, unless the model is retired or needs a newer CavCode.
-  if (have.has(picked.id) && (!picked.update_available || picked.retired || newer)) {
+  // An installed model is chosen; an update is installed, unless the model is retired or needs a newer CavCode. One
+  // whose copy must be converted again, which downloads it again, is converted: its row says so and what it downloads
+  // (one converted from the store needs no asking: it converts when it is first used).
+  const again = have.has(picked.id) && !picked.retired && !newer && MeshClient.asksToReconvert(picked)
+  if (have.has(picked.id) && !again && (!picked.update_available || picked.retired || newer)) {
     Settings.update((current) => ({ ...current, model: picked.id }))
     refreshSettings()
     context.ui.toast.show({

@@ -84,7 +84,18 @@ export interface CatalogModel {
    * one refuses the install with `MESH-E-ENGINE-TOO-OLD`.
    */
   readonly requires?: readonly string[]
-  readonly sources?: readonly { readonly kind?: Publisher }[]
+  readonly sources?: readonly {
+    readonly kind?: Publisher
+    /** Ollama's one file per tensor (SOURCES.md §3): the files to download, instead of one model file. */
+    readonly layers?: { readonly files?: readonly unknown[] }
+  }[]
+  /** Catalog v5: how the runtime converts the download (`keep`: the model file as it is; else a quantization). */
+  readonly convert?: { readonly type?: string }
+  /**
+   * Runtime 0.9.7 onward: the installed copy was converted by an importer older than this version accepts. It does not
+   * load (`MESH-E-RECONVERT`) until it is converted again (SOURCES.md §6).
+   */
+  readonly reconvert?: boolean
 }
 
 /** `GET /v1/catalog`: the entries, and what the runtime says about the catalog it serves. */
@@ -104,6 +115,8 @@ export interface Catalog {
 /** An installed model (`GET /v1/models`); the runtime copies `name` and `size_bytes` from the catalog. */
 export interface InstalledModel {
   readonly id: string
+  /** Runtime 0.9.7 onward: the importer that converted it (`null` for a hub's model). */
+  readonly importer?: number | null
   readonly name?: string
   readonly size_bytes?: number
   readonly context_length?: number

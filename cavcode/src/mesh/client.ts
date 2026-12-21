@@ -220,6 +220,8 @@ export async function pull(
     readonly signal?: AbortSignal
     /** Called before each resume, with its number (1, 2, …). */
     readonly onResume?: (attempt: number) => void
+    /** Converts the installed version again instead of installing the catalog's (SOURCES.md §6, re-convert). */
+    readonly reconvert?: boolean
   } = {},
 ) {
   for (let attempt = 0; ; attempt++) {
@@ -228,7 +230,7 @@ export async function pull(
       const response = await call(endpoint, "/v1/models/pull", {
         method: "POST",
         headers: { "content-type": "application/json", accept: "text/event-stream" },
-        body: JSON.stringify({ model: id }),
+        body: JSON.stringify({ model: id, ...(options.reconvert ? { reconvert: true } : {}) }),
         signal: options.signal,
       })
       for await (const event of sse(response)) {
@@ -308,6 +310,7 @@ export const Codes = [
   "MESH-E-FORMAT-NEWER",
   "MESH-E-ENGINE-TOO-OLD",
   "MESH-E-UNSUPPORTED",
+  "MESH-E-RECONVERT",
 ] as const
 
 /** The §10 code of an error: its own, else the one its message names ("MESH-E-NO-SPACE: needs …"), else its code. */
@@ -373,6 +376,8 @@ export function explain(
       return `A newer version of CavCode or CavChat installed this model. Update CavCode (${updateCommand}) to use it.`
     case "MESH-E-ENGINE-TOO-OLD":
       return `This model needs a newer version of CavCode. Update CavCode (${updateCommand}), then ${again}.`
+    case "MESH-E-RECONVERT":
+      return `This model has to be converted again for this version of CavCode. ${Again}.`
     case "MESH-E-UNSUPPORTED": {
       const reason = (extra.reason ?? message.split("MESH-E-UNSUPPORTED:")[1] ?? "").trim()
       return `This model does not run on this computer${reason ? `: ${reason}` : ""}.`
@@ -622,13 +627,110 @@ export function recommended(entries: readonly CatalogModel[], runtime?: Runtime)
 
 /**
  * What installing the entry downloads now: for an installed model with an update, what the update downloads
- * (`update_bytes`, SOURCES.md §9); else, or when the runtime does not say, the whole model.
+ * (`update_bytes`, SOURCES.md §9); for one to convert again, nothing when it converts from the store, else its
+ * version's download; otherwise, or when the runtime does not say, the whole model.
  */
 export function downloadSize(
-  entry: Pick<CatalogModel, "installed" | "update_available" | "update_bytes" | "download_bytes" | "size_bytes">,
+  entry: Pick<
+    CatalogModel,
+    | "installed"
+    | "update_available"
+    | "update_bytes"
+    | "download_bytes"
+    | "size_bytes"
+    | "reconvert"
+    | "convert"
+    | "sources"
+  >,
 ) {
   const whole = entry.download_bytes ?? entry.size_bytes
-  return entry.installed && entry.update_available ? (entry.update_bytes ?? whole) : whole
+  if (entry.installed && entry.update_available) return entry.update_bytes ?? whole
+  if (entry.installed && entry.reconvert) return reconvertsFromStore(entry) ? 0 : reconvertBytes(entry)
+  return whole
+}
+
+/**
+ * Whether converting the installed copy again downloads nothing: only one model file kept as it is (`keep`, not
+ * Ollama's one file per tensor) is converted again from the store; any other conversion downloads its version's files
+ * again (SOURCES.md §6). CavChat follows the same rule.
+ */
+export function reconvertsFromStore(entry: Pick<CatalogModel, "convert" | "sources">) {
+  const perTensor = (entry.sources ?? []).some((source) => {
+    const files = source?.layers?.files
+    return Array.isArray(files) && files.length > 0
+  })
+  return entry.convert?.type === "keep" && !perTensor
+}
+
+/**
+ * What converting the installed copy again downloads: its version's download when the version installed is the
+ * catalog's; undefined when it is an older one, whose size the catalog does not give.
+ */
+export function reconvertBytes(entry: Pick<CatalogModel, "update_available" | "download_bytes" | "size_bytes">) {
+  return entry.update_available ? undefined : (entry.download_bytes ?? entry.size_bytes)
+}
+
+/** True when pulling the entry converts its installed copy again (no update to install instead). */
+export function convertsAgain(entry: Pick<CatalogModel, "installed" | "update_available" | "reconvert">) {
+  return entry.installed === true && entry.reconvert === true && !entry.update_available
+}
+
+/**
+ * What a pull of the entry is about to do, as the CLI and the interface say it: "Installing Qwen3 0.6B (523 MB) from
+ * Ollama", "Updating … (downloads 683 MB) …", "Converting … again (downloads 575 MB) …", "… again (nothing to download)".
+ */
+export function pullLine(
+  entry: Pick<
+    CatalogModel,
+    | "id"
+    | "name"
+    | "installed"
+    | "update_available"
+    | "update_bytes"
+    | "download_bytes"
+    | "size_bytes"
+    | "reconvert"
+    | "convert"
+    | "sources"
+    | "publisher"
+  >,
+) {
+  const name = entry.name ?? entry.id
+  const from = publisher(entry)
+  const size = formatBytes(downloadSize(entry))
+  if (convertsAgain(entry)) {
+    if (reconvertsFromStore(entry)) return `Converting ${name} again (nothing to download)`
+    return `Converting ${name} again (downloads ${size || "it again"})${from ? ` from ${from}` : ""}`
+  }
+  const update = entry.installed && entry.update_available
+  const verb = !entry.installed ? "Installing" : update ? "Updating" : "Checking"
+  return `${verb} ${name}${size ? ` (${update ? `downloads ${size}` : size})` : ""}${from ? ` from ${from}` : ""}`
+}
+
+/** True when the installed copy must be converted again and that downloads it again: the user starts it. */
+export function asksToReconvert(entry: Pick<CatalogModel, "reconvert" | "convert" | "sources">) {
+  return entry.reconvert === true && !reconvertsFromStore(entry)
+}
+
+/** A model to convert again, as the list says it: "converts again when used", "convert again · downloads 575 MB". */
+export function reconvertLabel(
+  entry: Pick<CatalogModel, "update_available" | "download_bytes" | "size_bytes" | "convert" | "sources">,
+) {
+  if (reconvertsFromStore(entry)) return "converts again when used (nothing to download)"
+  const size = formatBytes(reconvertBytes(entry))
+  return `convert again · downloads ${size || "it again"}`
+}
+
+/**
+ * What the user is told when a model must be converted again and that downloads it again (`MESH-E-RECONVERT`): CavCode
+ * never downloads without being asked. `then` is how to start it, as `explain` says it.
+ */
+export function reconvertMessage(
+  entry: Pick<CatalogModel, "id" | "name" | "update_available" | "download_bytes" | "size_bytes">,
+  then = `run cavcode models pull ${entry.id}`,
+) {
+  const size = formatBytes(reconvertBytes(entry))
+  return `${entry.name ?? entry.id} has to be converted again for this version of CavCode, which downloads it again${size ? ` (${size})` : ""}. To do it, ${then}.`
 }
 
 /** An update, with what it downloads: "update · downloads 683 MB". */

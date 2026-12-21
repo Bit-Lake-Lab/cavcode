@@ -242,6 +242,12 @@ export function startFakeMesh(options: FakeMeshOptions = {}) {
   const fetched = new Map<string, number>()
   const catalog = (options.catalog ?? defaultCatalog) as any[]
   const installed = new Set(options.installed ?? [])
+  // The importer that converted each installed model, when older than this runtime's (POST /_fake/stale).
+  const stale = new Map<string, number>()
+  const importerOf = (id: string) => stale.get(id) ?? importer
+  // Runtime 0.9.7 onward: an installed copy older than the entry's importer_min loads only once converted again.
+  const mustReconvert = (entry: any) =>
+    sources && installed.has(entry.id) && importerOf(entry.id) < (entry.importer_min ?? 1)
   const requests: { method: string; path: string; body?: any }[] = []
   const pulls = new Map<string, { model: string; phase: string; bytes_done: number; bytes_total: number }>()
   const subscribers = new Set<ReadableStreamDefaultController<Uint8Array>>()
@@ -257,6 +263,7 @@ export function startFakeMesh(options: FakeMeshOptions = {}) {
     context_length: entry.context_length,
     capabilities: entry.capabilities,
     ...(api >= 1 ? { kind: entry.kind, products: entry.products } : {}),
+    ...(sources ? { importer: importerOf(entry.id) } : {}),
   })
   const installedModels = () => catalog.filter((entry) => installed.has(entry.id)).map(modelEntry)
   const status = () => ({
@@ -313,6 +320,12 @@ export function startFakeMesh(options: FakeMeshOptions = {}) {
         catalog[index] = next
         return new Response(null, { status: 204 })
       }
+      if (url.pathname === "/_fake/stale") {
+        // `{model, importer}`: the installed copy was converted by that importer (null: by this runtime's).
+        if (typeof body?.importer === "number") stale.set(body.model, body.importer)
+        else stale.delete(body?.model)
+        return Response.json({ ok: true })
+      }
       if (url.pathname === "/_fake/offline") {
         offline = body?.offline === true
         return Response.json({ ok: true })
@@ -359,6 +372,7 @@ export function startFakeMesh(options: FakeMeshOptions = {}) {
               installed: installed.has(entry.id),
               installed_version: installed.has(entry.id) ? 1 : null,
               update_available: update,
+              reconvert: mustReconvert(entry),
               retired: entry.retired ?? false,
               publisher: entry.sources?.[0]?.kind ?? "cavsdb",
             }
@@ -470,8 +484,15 @@ export function startFakeMesh(options: FakeMeshOptions = {}) {
               end()
               return fail(failure)
             }
+            // Converting an installed copy again (`reconvert`): one kept as it is is converted from the store, with no
+            // download; any other downloads its files again (SOURCES.md §6).
+            const again = body?.reconvert === true && installed.has(entry.id)
+            const fromStore =
+              again &&
+              entry.convert?.type === "keep" &&
+              !(entry.sources ?? []).some((source: any) => source.layers?.files?.length)
             // A pull resumed goes on from what it downloaded.
-            const from = fetched.get(entry.id) ?? 0
+            const from = fromStore ? total : (fetched.get(entry.id) ?? 0)
             for (const share of [0.25, 0.5, 1]) {
               const done = Math.round(total * share)
               if (done <= from) continue
@@ -504,6 +525,7 @@ export function startFakeMesh(options: FakeMeshOptions = {}) {
               progress("ready", total)
             }
             fetched.delete(entry.id)
+            stale.delete(entry.id)
             end()
             const done = { model: entry.id, version: sources ? 1 : "v1" }
             send("done", done)
@@ -534,6 +556,18 @@ export function startFakeMesh(options: FakeMeshOptions = {}) {
               },
             },
             { status: 404 },
+          )
+        const loading = catalog.find((entry) => entry.id === body.model)
+        if (loading && mustReconvert(loading))
+          return Response.json(
+            {
+              error: {
+                code: "MESH-E-RECONVERT",
+                message: `${body.model} was converted by importer ${importerOf(body.model)}; the catalog asks for ${loading.importer_min} or newer: pull it with \`reconvert\` first`,
+                type: "invalid_request_error",
+              },
+            },
+            { status: 409 },
           )
         if (options.chatLog) fs.appendFileSync(options.chatLog, JSON.stringify(body) + "\n")
         const turn = (options.chat ?? defaultChat)(body)

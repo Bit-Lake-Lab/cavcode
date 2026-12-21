@@ -35,6 +35,33 @@ async function firstList() {
   return MeshClient.sync(await Mesh.ensure()).then(() => true)
 }
 
+/** The conversions again in progress, by model: requests that meet the same refusal wait for the same one. */
+const converting = new Map<string, Promise<void>>()
+
+/**
+ * A model the runtime refused to load until it is converted again (`MESH-E-RECONVERT`, SOURCES.md §6). One converted
+ * again from the store downloads nothing, so it is converted now and the request sent again; any other is left to the
+ * user, who is told how: CavCode never downloads without being asked (the same rule as CavChat).
+ */
+async function reconverted(id: string, request: Request): Promise<Response> {
+  const entry = (await MeshClient.catalogInfo().catch(() => undefined))?.models.find((item) => item.id === id)
+  const how = `choose it in /download in CavCode, or run: cavcode models pull ${id}`
+  if (!entry || !MeshClient.reconvertsFromStore(entry))
+    return errorResponse(409, "MESH-E-RECONVERT", MeshClient.reconvertMessage(entry ?? { id }, how))
+  const running =
+    converting.get(id) ??
+    MeshClient.pull(id, { reconvert: true }).finally(() => {
+      converting.delete(id)
+    })
+  converting.set(id, running)
+  try {
+    await running
+  } catch (error) {
+    return errorResponse(409, "MESH-E-RECONVERT", MeshClient.explain(error, entry, how))
+  }
+  return fetch(request)
+}
+
 function errorResponse(status: number, code: string, message: string) {
   return new Response(JSON.stringify({ error: { message, type: "invalid_request_error", code } }), {
     status,
@@ -218,6 +245,12 @@ export const ProviderPlugin = define({
       "http.response",
       (event) =>
         Effect.promise(async () => {
+          if (event.response.status === 409) {
+            const text = await event.response.clone().text()
+            if (!text.includes("MESH-E-RECONVERT")) return
+            event.response = await reconverted(event.model.id, event.request.clone())
+            return
+          }
           if (event.response.status !== 404) return
           const text = await event.response.clone().text()
           if (!text.includes("model_not_installed")) return

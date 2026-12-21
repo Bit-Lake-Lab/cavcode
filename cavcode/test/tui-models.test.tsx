@@ -107,6 +107,41 @@ test("a version that needs a runtime feature this one lacks is marked, never off
   )
 })
 
+test("a model to convert again says whether that downloads it, and how much (SOURCES.md §6)", () => {
+  const keep = entry("keep", {
+    installed: true,
+    reconvert: true,
+    convert: { type: "keep" },
+    download_bytes: 3_580_000_000,
+  })
+  const quant = entry("quant", {
+    installed: true,
+    reconvert: true,
+    convert: { type: "Q8_0" },
+    download_bytes: 575_000_000,
+  })
+  const tensors = entry("tensors", {
+    installed: true,
+    reconvert: true,
+    convert: { type: "keep" },
+    sources: [{ kind: "ollama", layers: { files: [{ name: "a" }] } }],
+    download_bytes: 113_000_000,
+  })
+  const rows = Object.fromEntries(
+    catalogOptions({ models: [keep, quant, tensors], importer: 2 }, view(["keep", "quant", "tensors"])).map(
+      (option) => [option.value.id, option],
+    ),
+  )
+  expect(rows.keep!.description).toEndWith("converts again when used (nothing to download)")
+  expect(rows.quant!.description).toEndWith("convert again · downloads 575 MB")
+  // Ollama's one file per tensor is downloaded again even when kept as it is.
+  expect(rows.tensors!.description).toEndWith("convert again · downloads 113 MB")
+  // An update converts anyway, as it installs: the update is what the row offers.
+  expect(status({ ...quant, update_available: true, update_bytes: 10_000_000 }, view(["quant"]), { importer: 2 })).toBe(
+    "update · downloads 10.0 MB",
+  )
+})
+
 test("the licence view shows the publisher's text under the licence's name and link", async () => {
   const theme = { text: { base: "#ffffff", muted: "#888888" } }
   const app = await testRender(
