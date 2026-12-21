@@ -27,7 +27,7 @@ function label() {
   return { text: "Remote: connecting", ok: false }
 }
 
-function Indicator(props: { context: Plugin.Context }) {
+export function Indicator(props: { context: Plugin.Context }) {
   const theme = props.context.theme
   return (
     <Show when={label()}>

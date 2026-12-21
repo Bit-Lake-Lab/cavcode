@@ -15,6 +15,7 @@ import { useTheme } from "../context/theme"
 import { useUpdateNotification } from "../context/update-notification"
 import { useExit } from "../context/exit"
 import { FadeInText } from "../component/fade-in-text"
+import { cavcodeLook } from "@cavcode/cavcode/hooks/look"
 
 const placeholder = {
   normal: ["Fix a TODO in the codebase", "What is the tech stack of this project?", "Fix broken tests"],
@@ -81,6 +82,8 @@ export function Home() {
     r.submit()
   })
 
+  const CavcodeHome = cavcodeLook.Home
+  if (CavcodeHome) return <CavcodeHome prompt={<Prompt ref={bind} placeholders={placeholder} disabled={forms().length > 0} />} forms={forms()} form={(form) => <FormPrompt form={form} />} /> // cavcode:
   return (
     <>
       <box

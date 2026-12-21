@@ -34,7 +34,7 @@ wins where it differs from both.
      the script resolved every conflict with no human input.
 2. **Our code** lives in one top-level folder, `cavcode/`, which is the
    workspace package `@cavcode/cavcode`.
-   - Upstream files are touched only at **15 hook points**, about 35 lines.
+   - Upstream files are touched only at **22 hook points**, about 67 lines.
      Each one carries a `// cavcode:` marker.
    - Everything else uses opencode's own extension points: plugins,
      transforms, policies, RPC, TUI plugins, service config, env, and build
@@ -174,28 +174,36 @@ Rules:
   - `git diff <upstream.tag> -- . ':!cavcode'` must list exactly the files of
     `cavcode/build/hooks.manifest`, each with its count of `cavcode` lines.
 
-| #   | File                                             | Change                                                                                                                                                                                      | Lines | Commits 2 mo / 1 mo            |
-| --- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ------------------------------ |
-| H1  | `packages/util/src/global.ts:12`                 | `const app = "cavcode"`. Own XDG data, config, cache and state dirs, also in dev and tests.                                                                                                 | 1     | 0 / 0                          |
-| H2  | `packages/core/src/plugin/internal.ts`           | Import after line 1. `pre: resolve(CavcodePlugins.pre(pre))` and `post: resolve(CavcodePlugins.post(post))` in `list()` (lines 332-335).                                                    | 3     | 51 / 27                        |
-| H3  | `packages/tui/src/plugin/builtins.ts`            | Import, plus `...CavcodeTui.plugins` at the end of `builtins`.                                                                                                                              | 2     | 2 / 0                          |
-| H4  | `packages/tui/src/logo.ts`                       | `logo` becomes the CavCode wordmark (`go` is kept).                                                                                                                                         | 4     | 0 / 0                          |
-| H5  | `packages/cli/src/index.ts`                      | Import. `Runtime.run(...CavcodeCli.commands(Commands, Handlers), { version: CavcodeCli.version })` (line 147). `Effect.provide(CavcodeCli.updater)` (line 157).                             | 3     | 9 / 5                          |
-| H6  | `packages/cli/src/server-process.ts`             | Import. After `if (server === undefined) return` (line 211): `if (options.mode === "service") yield* CavcodeService.start({ password, server })`.                                           | 2     | 12 / 7                         |
-| H7  | `packages/cli/script/build.ts`                   | Import. `const binary = CavcodeBuild.binary` (line 21). `...CavcodeBuild.plugins(item)` first in the plugin list (line 207). `...CavcodeBuild.define` after `OPENCODE_CLI_NAME` (line 244). | 4     | 14 / 5                         |
-| H8  | `packages/cli/src/services/retained-image.ts:64` | Windows: retain `~/.cavcode/bin/cavcode.exe`.                                                                                                                                               | 1     | 0 / 0                          |
-| H9  | `packages/server/src/cors.ts:3,18`               | Trust our origin instead of `https://*.opencode.ai`. Security-relevant, because the default trust applies to every request.                                                                 | 1–2   | 0 / 0                          |
-| H10 | `package.json`                                   | `"cavcode"` added to `workspaces.packages`. Possibly also dropping the orphaned `vite@8.2.4` patch entry (see 1.4).                                                                         | 1–2   | 122 / 27 (version bumps; auto) |
-| H11 | `.gitignore`                                     | Append `.claude/`.                                                                                                                                                                          | 1     | 3 / 3                          |
-| H12 | `README.md`                                      | Replaced by ours (credits opencode). The sync rule is "ours wins".                                                                                                                          | —     | 7 / 1                          |
-| H13 | `packages/core/src/permission.ts`                | Import. In `evaluateInput`: an `ask` that `CavcodePermission.needsPerson` names (a path outside the project) returns `required: true` (§3.5).                                               | 2     | —                              |
-| H14 | `packages/tui/src/editor.ts`                     | Import. `connection: CavcodeEditor.connection(discoverEditorConnection)`: never Claude Code's `~/.claude/ide` lock files (§3.5).                                                            | 2     | —                              |
-| H15 | `packages/core/src/shell/permissions.ts`         | Import. After the `cd` directories: `CavcodeShell.written` adds the paths the command writes; when it cannot tell, the request is `*` (§3.5).                                               | 3     | —                              |
-| H16 | `packages/tui/src/component/logo.tsx`            | Import. First in the logo box: `<CavcodeLogo.Mark>`, the CavChat mark above the wordmark, left out in small terminals (§5).                                                                 | 2     | —                              |
-| H17 | `packages/cli/src/run/noninteractive.ts`         | Import. The reply to a refused request: `CavcodeRun.refusal` names the working directory for a path outside the project, else upstream's text (§3.5).                                       | 2     | —                              |
+| #   | File                                                | Change                                                                                                                                                                                       | Lines | Commits 2 mo / 1 mo            |
+| --- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ------------------------------ |
+| H1  | `packages/util/src/global.ts:12`                    | `const app = "cavcode"`. Own XDG data, config, cache and state dirs, also in dev and tests.                                                                                                  | 1     | 0 / 0                          |
+| H2  | `packages/core/src/plugin/internal.ts`              | Import after line 1. `pre: resolve(CavcodePlugins.pre(pre))` and `post: resolve(CavcodePlugins.post(post))` in `list()` (lines 332-335).                                                     | 3     | 51 / 27                        |
+| H3  | `packages/tui/src/plugin/builtins.ts`               | Import, plus `...CavcodeTui.plugins` at the end of `builtins`.                                                                                                                               | 2     | 2 / 0                          |
+| H4  | `packages/tui/src/logo.ts`                          | `logo` becomes the CavCode wordmark (`go` is kept).                                                                                                                                          | 4     | 0 / 0                          |
+| H5  | `packages/cli/src/index.ts`                         | Import. `Runtime.run(...CavcodeCli.commands(Commands, Handlers), { version: CavcodeCli.version })` (line 147). `Effect.provide(CavcodeCli.updater)` (line 157).                              | 3     | 9 / 5                          |
+| H6  | `packages/cli/src/server-process.ts`                | Import. After `if (server === undefined) return` (line 211): `if (options.mode === "service") yield* CavcodeService.start({ password, server })`.                                            | 2     | 12 / 7                         |
+| H7  | `packages/cli/script/build.ts`                      | Import. `const binary = CavcodeBuild.binary` (line 21). `...CavcodeBuild.plugins(item)` first in the plugin list (line 207). `...CavcodeBuild.define` after `OPENCODE_CLI_NAME` (line 244).  | 4     | 14 / 5                         |
+| H8  | `packages/cli/src/services/retained-image.ts:64`    | Windows: retain `~/.cavcode/bin/cavcode.exe`.                                                                                                                                                | 1     | 0 / 0                          |
+| H9  | `packages/server/src/cors.ts:3,18`                  | Trust our origin instead of `https://*.opencode.ai`. Security-relevant, because the default trust applies to every request.                                                                  | 1–2   | 0 / 0                          |
+| H10 | `package.json`                                      | `"cavcode"` added to `workspaces.packages`. Possibly also dropping the orphaned `vite@8.2.4` patch entry (see 1.4).                                                                          | 1–2   | 122 / 27 (version bumps; auto) |
+| H11 | `.gitignore`                                        | Append `.claude/`.                                                                                                                                                                           | 1     | 3 / 3                          |
+| H12 | `README.md`                                         | Replaced by ours (credits opencode). The sync rule is "ours wins".                                                                                                                           | —     | 7 / 1                          |
+| H13 | `packages/core/src/permission.ts`                   | Import. In `evaluateInput`: an `ask` that `CavcodePermission.needsPerson` names (a path outside the project) returns `required: true` (§3.5).                                                | 2     | —                              |
+| H14 | `packages/tui/src/editor.ts`                        | Import. `connection: CavcodeEditor.connection(discoverEditorConnection)`: never Claude Code's `~/.claude/ide` lock files (§3.5).                                                             | 2     | —                              |
+| H15 | `packages/core/src/shell/permissions.ts`            | Import. After the `cd` directories: `CavcodeShell.written` adds the paths the command writes; when it cannot tell, the request is `*` (§3.5).                                                | 3     | —                              |
+| H16 | `packages/tui/src/component/logo.tsx`               | Import. First in the logo box: `<CavcodeLogo.Mark>`, the CavChat mark above the wordmark, left out in small terminals (§5).                                                                  | 2     | —                              |
+| H17 | `packages/cli/src/run/noninteractive.ts`            | Import. The reply to a refused request: `CavcodeRun.refusal` names the working directory for a path outside the project, else upstream's text (§3.5).                                        | 2     | —                              |
+| H18 | `packages/tui/src/routes/home.tsx`                  | Import. Before `return (`: when `cavcodeLook.Home` is set, the home screen is ours, with upstream's `Prompt`, its forms and the function that draws one handed to it (§5.1).                 | 3     | 3 / 3                          |
+| H19 | `packages/tui/src/component/prompt/index.tsx`       | Import. `cavcodeLook.prompt.Working` above the prompt, `Chevron` before the input, `Footer` before upstream's footer; props spread last on the prompt's boxes (rules, padding, hidden rows). | 9     | 25 / 14                        |
+| H20 | `packages/tui/src/routes/session/index.tsx`         | Import. `session.Top` first in each transcript row, `flow` on the transcript's wrapper, `Spacer` after the prompt; props spread last on the person's message, the turn footer, block tools.  | 10    | 56 / 21                        |
+| H21 | `packages/tui/src/routes/session/message-parts.tsx` | Import. `session.Bullet` before an answer's text; the dot and its colour of an inline tool row (`toolIcon`, `useToolIconColor`), `toolRow` spread on the row.                                | 6     | 6 / 4                          |
+| H22 | `packages/tui/src/config/index.tsx`                 | Import. Session tabs default to `cavcodeTabs` (`off`) when the configuration names no mode (§5.1).                                                                                           | 2     | 12 / 5                         |
 
-Totals: 16 files and about 37 lines of code. Only H2 sits in a file that
-changes often (about one commit a day). Its hook is in `list()`, which changed
+Totals: 21 files and about 67 lines of code. H2 sits in a file that
+changes often (about one commit a day), and so do H19 and H20 (the prompt and
+the session screen, 25 and 56 commits in two months up to 2026-12-19); their
+hooks are single lines next to stable markup, and all five look hooks (H18–H22)
+re-applied with no conflict onto `upstream/dev` of 2026-12-19. Its hook is in `list()`, which changed
 4 times in 2 months. A changed `list()` still re-applies cleanly with
 `git apply -3` unless the `return { pre, post }` shape itself changes.
 
@@ -375,6 +383,7 @@ cavcode/                         workspace package @cavcode/cavcode (deps: works
       local/                     cavcode/local/1 sessions: length-prefixed messages, path.info, tunnel
     updater/                     Updater.Service for our release API
     tui/                         TUI plugins: /download, /remote, /issue, first-run, status slot, account notices
+      look/                      the interface's look (§5.1): welcome header, prompt and footer, transcript marks, /context
     cli/                         models, login/logout/whoami, remote, issue, upgrade/uninstall handlers
     support/                     reports to Bit Lake Lab Support: details, redaction, ticket, client (§7.1)
     skills/                      cavcode docs skill (credits opencode); replaces upstream's opencode/report skills
@@ -416,6 +425,8 @@ NOTICE                           credit + third-party notices (root, new file; n
 | H8 retained image | A hardcoded install path, used during Windows upgrades.                                                                                                                                                                                                                                                             |
 | H9 CORS           | A hardcoded regex. The `cors` option only _adds_ origins.                                                                                                                                                                                                                                                           |
 | H10–H12           | Package wiring, the git ignore rule, the README.                                                                                                                                                                                                                                                                    |
+| H18–H21 look      | Slots only add content in fixed places (`home.footer`, `prompt.footer`, `session.composer.top`) and cannot change or hide upstream's own boxes: the home logo, the prompt's panel and status rows, the turn footers and the transcript's marks. Plugins cannot mount slots of their own.                            |
+| H22 tabs          | The default of `tabs.mode` is computed in `resolve`; a TUI plugin runs after the configuration is resolved and cannot change it.                                                                                                                                                                                    |
 
 ### 2.2 Extension points used instead of edits
 
@@ -863,24 +874,93 @@ commands are dropped and reported):
 
 ## 5. Branding
 
-| Item                  | Value                                                                                                                                                                                                                                                      | Where                                                                          |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Binary                | `cavcode` (`cavcode.exe`)                                                                                                                                                                                                                                  | H7 `CavcodeBuild.binary`; root command name via the `OPENCODE_CLI_NAME` define |
-| Data dirs             | `~/.local/share/cavcode`, `~/.config/cavcode`, `~/.cache/cavcode`, `~/.local/state/cavcode` (XDG; `%APPDATA%`-style on Windows, as upstream)                                                                                                               | H1                                                                             |
-| Database              | `<data>/opencode.db` (internal name kept)                                                                                                                                                                                                                  | —                                                                              |
-| Service               | own `service.json` in our state dir; own default port (0xCAFE, 0x7CAF on Windows)                                                                                                                                                                          | ServiceConfig                                                                  |
-| Version               | `OPENCODE_VERSION` = CavCode version (`0.1.0`), so the service version check and user agent stay consistent. The opencode version comes from `upstream.tag`. `--version` prints `0.1.0 (opencode 2.6.4)`                                                   | H5 `CavcodeCli.version`, H7 define                                             |
-| Channel               | `OPENCODE_CHANNEL=latest` (release flags off)                                                                                                                                                                                                              | release script                                                                 |
-| Logo and name         | CavChat mark (half blocks, the mark's violet → cyan gradient, darker on light themes; only in terminals of 33×32 or more) above the CavCode wordmark; terminal title, help and dialogs via rewrites                                                        | H4, H16 (`cavcode/src/tui/mark.tsx`), 2.3                                      |
-| Agent identity        | system prompts say CavCode (rewrites on prompt `.txt` files)                                                                                                                                                                                               | 2.3                                                                            |
-| Our env vars          | `CAVCODE_API_URL` (dev/staging cloud), `CAVCODE_MESH_BIN`, `CAVCODE_MESH_URL`, `CAVCODE_MESH_TOKEN`, `CAVCHAT_RUNTIME_DIR` (`CAVCODE_MODELS_DIR` deprecated alias), `CAVCODE_HUB_URL` (tests), `CAVCODE_REMOTE=0` (force off)                              | `cavcode/src`                                                                  |
-| Upstream env vars     | `OPENCODE_*` keep working and are documented as advanced                                                                                                                                                                                                   | —                                                                              |
-| Our settings          | `~/.config/cavcode/cavcode.json`: `{ model, remote: {enabled, name} }`. Kept apart from the opencode config schema, so it never collides with it. The catalog and hub overrides are the runtime folder's `config.json` (MODELS.md §1), shared with CavChat | `cavcode/src`                                                                  |
-| Project files         | read as upstream: `opencode.json[c]`, `.opencode/`, `AGENTS.md` (and `.claude`/`.agents` compatibility). A project works with both tools                                                                                                                   | —                                                                              |
-| System and MDM config | upstream locations (`/etc/opencode`, `ai.opencode.managed`, …) still apply. An admin's opencode policies also bind CavCode. Accepted                                                                                                                       | —                                                                              |
-| LICENSE               | upstream MIT file **unchanged**                                                                                                                                                                                                                            | —                                                                              |
-| NOTICE (new, root)    | "CavCode is based on opencode (https://opencode.ai, https://github.com/anomalyco/opencode), Copyright (c) 2025 opencode, MIT License", plus the third-party notices of bundled npm packages (generated from the build metafile) and of `cavs-mesh`         | `cavcode/script/notice.ts`                                                     |
-| README                | what CavCode is, install, "Built on opencode" credit with links                                                                                                                                                                                            | H12                                                                            |
+| Item                  | Value                                                                                                                                                                                                                                                                                                                                                    | Where                                                                            |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Binary                | `cavcode` (`cavcode.exe`)                                                                                                                                                                                                                                                                                                                                | H7 `CavcodeBuild.binary`; root command name via the `OPENCODE_CLI_NAME` define   |
+| Data dirs             | `~/.local/share/cavcode`, `~/.config/cavcode`, `~/.cache/cavcode`, `~/.local/state/cavcode` (XDG; `%APPDATA%`-style on Windows, as upstream)                                                                                                                                                                                                             | H1                                                                               |
+| Database              | `<data>/opencode.db` (internal name kept)                                                                                                                                                                                                                                                                                                                | —                                                                                |
+| Service               | own `service.json` in our state dir; own default port (0xCAFE, 0x7CAF on Windows)                                                                                                                                                                                                                                                                        | ServiceConfig                                                                    |
+| Version               | `OPENCODE_VERSION` = CavCode version (`0.1.0`), so the service version check and user agent stay consistent. The opencode version comes from `upstream.tag`. `--version` prints `0.1.0 (opencode 2.6.4)`                                                                                                                                                 | H5 `CavcodeCli.version`, H7 define                                               |
+| Channel               | `OPENCODE_CHANNEL=latest` (release flags off)                                                                                                                                                                                                                                                                                                            | release script                                                                   |
+| Logo and name         | Since 0.2.14 a small CavChat mark (3 rows, the mark's violet → cyan gradient, darker on light themes; left out under 40 columns) in the welcome header (§5.1). The large mark above the wordmark (H4, H16) stays for upstream's home, which `CAVCODE_LOCK=off` restores, and the wordmark printed on exit; terminal title, help and dialogs via rewrites | H18, H4, H16 (`cavcode/src/tui/look/brand.tsx`, `cavcode/src/tui/mark.tsx`), 2.3 |
+| Agent identity        | system prompts say CavCode (rewrites on prompt `.txt` files)                                                                                                                                                                                                                                                                                             | 2.3                                                                              |
+| Our env vars          | `CAVCODE_API_URL` (dev/staging cloud), `CAVCODE_MESH_BIN`, `CAVCODE_MESH_URL`, `CAVCODE_MESH_TOKEN`, `CAVCHAT_RUNTIME_DIR` (`CAVCODE_MODELS_DIR` deprecated alias), `CAVCODE_HUB_URL` (tests), `CAVCODE_REMOTE=0` (force off)                                                                                                                            | `cavcode/src`                                                                    |
+| Upstream env vars     | `OPENCODE_*` keep working and are documented as advanced                                                                                                                                                                                                                                                                                                 | —                                                                                |
+| Our settings          | `~/.config/cavcode/cavcode.json`: `{ model, remote: {enabled, name} }`. Kept apart from the opencode config schema, so it never collides with it. The catalog and hub overrides are the runtime folder's `config.json` (MODELS.md §1), shared with CavChat                                                                                               | `cavcode/src`                                                                    |
+| Project files         | read as upstream: `opencode.json[c]`, `.opencode/`, `AGENTS.md` (and `.claude`/`.agents` compatibility). A project works with both tools                                                                                                                                                                                                                 | —                                                                                |
+| System and MDM config | upstream locations (`/etc/opencode`, `ai.opencode.managed`, …) still apply. An admin's opencode policies also bind CavCode. Accepted                                                                                                                                                                                                                     | —                                                                                |
+| LICENSE               | upstream MIT file **unchanged**                                                                                                                                                                                                                                                                                                                          | —                                                                                |
+| NOTICE (new, root)    | "CavCode is based on opencode (https://opencode.ai, https://github.com/anomalyco/opencode), Copyright (c) 2025 opencode, MIT License", plus the third-party notices of bundled npm packages (generated from the build metafile) and of `cavs-mesh`                                                                                                       | `cavcode/script/notice.ts`                                                       |
+| README                | what CavCode is, install, "Built on opencode" credit with links                                                                                                                                                                                                                                                                                          | H12                                                                              |
+
+### 5.1 Look (since 0.2.14)
+
+The interface looks and behaves like Claude Code's, in CavCode's colours.
+Everything is in `cavcode/src/tui/look/`; upstream's files reach it through
+one object, `cavcodeLook` (`cavcode/src/hooks/look.ts`, H18–H21), which is
+`on` in CavCode and `off` with `CAVCODE_LOCK=off`, where every part is a no-op
+and upstream's interface and tests are untouched. The look's TUI plugin,
+`cavcode.look`, registers `/context` and keeps its plugin context for the
+parts the hooks render (`host.ts`): the keymap's shortcuts and commands reach
+them only through it.
+
+- **Welcome header** (home screen, and on top of a session's first message):
+  the small mark, `CavCode v<version>`, the model (`Qwen 3.5 9B with high
+effort` when a variant is chosen) and the account (`name@example.com`, or
+  `not signed in`; `No model yet · /download` until a model is downloaded),
+  and the folder (`~` for the home folder). In a session the header belongs
+  to the first message's row, and shows only once the history is loaded from
+  its beginning.
+- **Prompt**: between two rules (coloured by the agent when it is not
+  `build`, and in shell mode), behind `❯` (`!` in shell mode). Upstream's
+  status row (agent · model), its bottom edge and its footer are hidden.
+- **Footer**: `? for shortcuts` (`esc to exit shell mode` in shell mode;
+  nothing while the model works) on the left; on the right, a download in
+  progress, `⏸ <agent> mode (shift+tab to cycle)`, `⏵⏵ auto-accept on`,
+  `25% context left · /compact` from 75% of the context, and remote access.
+  Under 64 columns the left hint gives way to the right side. `?` in an empty
+  prompt shows the shortcuts in place of the footer, with the keys of the
+  person's own keymap.
+- **Working line**, above the prompt while the model works: a twinkling
+  star in the brand's gradient, a verb, then
+  `(13s · ↓ 1.2k tokens · esc to interrupt)`; `esc again to interrupt` after
+  the first Esc.
+- **Transcript**: the person's messages behind `❯` on a raised background,
+  answers behind `✦`, tools behind `●` (green when done, red when failed;
+  thoughts and summaries keep `▸`/`▾`); block tools (commands, edits) have no
+  panel. The line under each turn (agent · model · time) shows only when the
+  turn was interrupted. The transcript is as tall as its rows, so the prompt
+  follows the last message until the screen is full.
+- **`/context`** (aliases `/tokens`, `/cost`): the figures the footer no longer
+  shows: the model and its context window, a bar of how full it is, the
+  tokens in context, input, output, reasoning, cache (and its share of the
+  prompt), turns, working time, the speed of the last answer and the cost
+  (nothing for local models). From 75% it suggests `/compact`.
+- **Session tabs** are off unless the person turns them on (H22):
+  `"tabs": { "mode": "auto" }` in `~/.config/cavcode/cli.json`.
+
+Constraints found while building it:
+
+- Nothing may sit among the transcript scroll box's children: upstream reads
+  them as the rows, one for one (windowing, anchors, folding). A component
+  that renders nothing still leaves a placeholder there, so the header lives
+  inside the first row and the height fit (`flow`) is a `ref` on the wrapper.
+- The transcript uses list layout, which lays a row out again only when it is
+  created: the header recreates its rows when what they say changes.
+- Upstream's TUI tests run with the lock off (`test-upstream.sh`). With the
+  look on, the history tests of `session-home.test.tsx` expect rows three
+  lines tall, so twenty of them overflow the screen; the look's rows are
+  shorter. That is geometry, not behaviour: scrolling up near the top loads
+  older history first, as upstream does.
+- `cavcode/` does not import upstream's keymap or app modules: brought into
+  this package's type check, `context/keymap.tsx` does not check (it does in
+  `packages/tui`). The app test loads upstream's fixture by path for that
+  reason.
+- Tests: `cavcode/test/look.test.tsx` (helpers, the `off` look, the tabs
+  default) and `cavcode/test/look-app.test.tsx` (the whole interface rendered
+  without a terminal: home, `?`, a session, `/context`, the working line). The
+  app test writes an account and an installed model in its temporary home:
+  without them the first run starts a real sign-in, which opens the browser.
 
 ---
 

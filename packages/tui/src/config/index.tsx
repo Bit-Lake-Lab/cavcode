@@ -9,6 +9,7 @@ import { safeWatch } from "../util/watch"
 import { existsSync, lstatSync, realpathSync } from "node:fs"
 import path from "path"
 import { TuiKeybind } from "./keybind"
+import { cavcodeTabs } from "@cavcode/cavcode/hooks/tabs"
 
 export interface Interface {
   readonly path?: string
@@ -296,7 +297,8 @@ export function resolve(
   input: Info,
   options: { terminalSuspend: boolean; environment?: Readonly<Record<string, string | undefined>> },
 ): Resolved {
-  const tabsMode = input.tabs?.mode ?? (input.tabs?.enabled === undefined ? "auto" : input.tabs.enabled ? "on" : "off")
+  const tabsMode =
+    input.tabs?.mode ?? (input.tabs?.enabled === undefined ? (cavcodeTabs ?? "auto") : input.tabs.enabled ? "on" : "off")
   const environment = options.environment ?? process.env
   const keybinds: TuiKeybind.KeybindOverrides = { ...input.keybinds }
   if (!options.terminalSuspend) {
