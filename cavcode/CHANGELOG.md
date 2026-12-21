@@ -1,5 +1,17 @@
 # CavCode releases
 
+## Unreleased
+
+- A model version that needs something the model runtime cannot do yet (a
+  catalog entry's `requires`, such as Ollama's per-tensor layout) is listed as
+  "needs a newer CavCode" and is not offered, in `cavcode models`, in
+  `/download` and for the first-run pick. Asked anyway, the runtime's refusal
+  says the same.
+- The model runtime is cavs-mesh 0.9.4: Ollama models stored one tensor per
+  file, Gemma 3n hears audio, Gemma 4 12B reads images and sounds (with a
+  Metal fix), and removing a model no longer deletes files an install in
+  progress still uses. An idle 0.9.3 runtime is replaced on the next start.
+
 ## 0.2.11
 
 - An update says what it downloads on this computer: `cavcode models` and

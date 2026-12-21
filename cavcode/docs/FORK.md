@@ -896,9 +896,15 @@ commands are dropped and reported):
     working) and removed, never installed or updated (`models pull` refuses
     it; serve answers `model_retired`).
   - **Needs a newer CavCode**: an entry whose `importer_min` is above the
-    catalog's `importer` (the runtime's) is listed with `--all` and in its own
-    `/download` group, "needs a newer CavCode (cavcode upgrade)", and not
-    installed (`MESH-E-ENGINE-TOO-OLD`).
+    catalog's `importer` (the runtime's), or whose `requires` names a runtime
+    feature the runtime lacks (`ollama-tensors` from cavs-mesh 0.9.4,
+    SOURCES.md §6), is listed with `--all` and in its own `/download` group,
+    "needs a newer CavCode (cavcode upgrade)", and not installed
+    (`MESH-E-ENGINE-TOO-OLD`). The runtime's catalog does not carry its
+    features, so `catalogInfo` adds those of its status (`serve.json`). With
+    the features unknown nothing is marked, and a malformed `requires` is
+    ignored: the runtime still refuses what it cannot install, and CavCode
+    explains that refusal the same way.
   - CavChat's models live in the same store. Since 0.2.1 the ones installed
     are listed apart, as "Also installed (from CavChat)", in `cavcode models`
     and the `/download` dialog, so both apps show the same models: those that
@@ -1152,7 +1158,7 @@ company's ticket desk, through its widget endpoint
 
 ```json
 {
-  "version": "0.9.3",
+  "version": "0.9.4",
   "commit": "<cavs-mesh commit>",
   "api": 1,
   "importer": 1,

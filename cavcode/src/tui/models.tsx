@@ -169,7 +169,7 @@ async function showCatalog(context: Plugin.Context) {
     return
   }
   const name = picked.name ?? picked.id
-  const newer = MeshClient.needsNewer(picked, info.importer)
+  const newer = MeshClient.needsNewer(picked, info)
   // An installed model is chosen; an update is installed, unless the model is retired or needs a newer CavCode.
   if (have.has(picked.id) && (!picked.update_available || picked.retired || newer)) {
     Settings.update((current) => ({ ...current, model: picked.id }))
@@ -225,7 +225,7 @@ async function firstRun(context: Plugin.Context) {
   if (installed().length || downloads().length) return
   const info = await loadCatalog(context)
   if (!info || installed().length) return
-  const pick = MeshClient.recommended(info.models, info.importer)
+  const pick = MeshClient.recommended(info.models, info)
   const options = [
     ...(pick
       ? [

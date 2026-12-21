@@ -77,9 +77,32 @@ test("the rows: installed, available, retired only while installed, newer CavCod
   expect(rows.future!.description).toEndWith("needs a newer CavCode (cavcode upgrade)")
   expect(rows.huge).toMatchObject({ category: "Too large for this computer", disabled: true })
   // An install in progress says so, whatever else is true.
-  expect(status(entry("available"), view([], { downloading: () => true }), 1)).toBe("installing")
+  expect(status(entry("available"), view([], { downloading: () => true }), { importer: 1 })).toBe("installing")
   // An update that needs a newer CavCode is not offered as one.
-  expect(status(entry("u", { update_available: true, importer_min: 3 }), view(["u"]), 1)).toBe(
+  expect(status(entry("u", { update_available: true, importer_min: 3 }), view(["u"]), { importer: 1 })).toBe(
+    "update needs a newer CavCode",
+  )
+})
+
+test("a version that needs a runtime feature this one lacks is marked, never offered (SOURCES.md §6)", () => {
+  const runtime = { importer: 1, features: ["sources", "range-install"] }
+  const models = [
+    entry("tensors", { requires: ["ollama-tensors"] }),
+    entry("has", { requires: ["sources"] }),
+    entry("odd", { requires: "ollama-tensors" as never }),
+  ]
+  const rows = Object.fromEntries(
+    catalogOptions({ models, ...runtime }, view()).map((option) => [option.value.id, option]),
+  )
+  expect(rows.tensors).toMatchObject({ category: "Needs a newer CavCode" })
+  expect(rows.tensors!.description).toEndWith("needs a newer CavCode (cavcode upgrade)")
+  expect(rows.has).toMatchObject({ category: "Available" })
+  // A malformed `requires` is ignored rather than breaking the dialog.
+  expect(rows.odd).toMatchObject({ category: "Available" })
+  // With the runtime's features unknown, nothing is marked: the runtime still refuses what it cannot install.
+  expect(status(entry("t", { requires: ["ollama-tensors"] }), view(), { importer: 1 })).toBe("")
+  // An installed model whose update needs the feature says so instead of offering the update.
+  expect(status(entry("u", { update_available: true, requires: ["ollama-tensors"] }), view(["u"]), runtime)).toBe(
     "update needs a newer CavCode",
   )
 })

@@ -57,9 +57,24 @@ export function fromLabel(entry: Pick<CatalogModel, "publisher" | "sources"> | u
 /** Said with the list and before an install when the runtime could not refresh the catalog (`offline`). */
 export const offlineNote = "The model list could not be refreshed, so this is the last one received."
 
-/** True when the runtime's importer is older than the entry needs: only a newer CavCode can install it. */
-export function needsNewer(entry: Pick<CatalogModel, "importer_min">, importer: number | undefined) {
-  return typeof entry.importer_min === "number" && typeof importer === "number" && entry.importer_min > importer
+/** What the runtime can do, as the catalog checks read it: its importer and its features (`catalogInfo` has both). */
+export type Runtime = Pick<Catalog, "importer" | "features">
+
+/** The features the entry needs (`requires`, SOURCES.md §6) that the runtime lacks. None when its features are unknown. */
+export function missingFeatures(entry: Pick<CatalogModel, "requires">, runtime: Runtime | undefined) {
+  const features = runtime?.features
+  if (!Array.isArray(entry.requires) || !Array.isArray(features)) return []
+  return entry.requires.filter((feature) => typeof feature === "string" && !features.includes(feature))
+}
+
+/**
+ * True when only a newer CavCode can install the entry: the runtime's importer is older than the entry needs, or the
+ * runtime lacks a feature the entry requires. The runtime would refuse it with `MESH-E-ENGINE-TOO-OLD`.
+ */
+export function needsNewer(entry: Pick<CatalogModel, "importer_min" | "requires">, runtime: Runtime | undefined) {
+  const importer = runtime?.importer
+  const older = typeof entry.importer_min === "number" && typeof importer === "number" && entry.importer_min > importer
+  return older || missingFeatures(entry, runtime).length > 0
 }
 
 /**
@@ -125,9 +140,18 @@ async function call(endpoint: Endpoint, route: string, init: RequestInit = {}) {
 
 /** The catalog as the runtime serves it: every entry, CavChat's own included, and whether it is the last one kept. */
 export async function catalogInfo(endpoint?: Endpoint): Promise<Catalog> {
-  const response = await call(endpoint ?? (await ensure()), "/v1/catalog")
+  const runtime = endpoint ?? (await ensure())
+  const response = await call(runtime, "/v1/catalog")
   const body = (await response.json()) as Partial<Catalog>
-  return { ...body, models: Array.isArray(body.models) ? body.models : [] }
+  // The state file has the features; a runtime named by CAVCODE_MESH_URL is asked for them (its status).
+  const features = Array.isArray(body.features)
+    ? body.features
+    : (runtime.features ?? (await status(runtime).catch(() => undefined))?.features)
+  return {
+    ...body,
+    ...(Array.isArray(features) ? { features } : {}),
+    models: Array.isArray(body.models) ? body.models : [],
+  }
 }
 
 /** Every catalog entry, CavChat's own included. */
@@ -575,12 +599,12 @@ export const ramGb = () => os.totalmem() / 1024 ** 3
 
 /**
  * The catalog entries this computer can install: not those that need more memory than it has, nor retired ones, nor
- * those that need a newer importer than the runtime's (`importer`, when known).
+ * those that need a newer runtime than this one (`needsNewer`, when the runtime is known).
  */
-export function offered(entries: readonly CatalogModel[], importer?: number) {
+export function offered(entries: readonly CatalogModel[], runtime?: Runtime) {
   const ram = ramGb()
   return entries.filter(
-    (entry) => (!entry.min_ram_gb || entry.min_ram_gb <= ram + 0.5) && !entry.retired && !needsNewer(entry, importer),
+    (entry) => (!entry.min_ram_gb || entry.min_ram_gb <= ram + 0.5) && !entry.retired && !needsNewer(entry, runtime),
   )
 }
 
@@ -588,8 +612,8 @@ export function offered(entries: readonly CatalogModel[], importer?: number) {
  * The first-run pick: the largest recommended entry this computer has the memory for (the catalog may leave any tier
  * out), else the smallest entry that fits. Undefined when nothing fits.
  */
-export function recommended(entries: readonly CatalogModel[], importer?: number) {
-  const fits = offered(entries, importer)
+export function recommended(entries: readonly CatalogModel[], runtime?: Runtime) {
+  const fits = offered(entries, runtime)
   const size = (entry: CatalogModel) => entry.size_bytes ?? (entry.min_ram_gb ?? 0) * 1e9
   const picks = fits.filter((entry) => tier(entry)).sort((a, b) => size(b) - size(a))
   if (picks[0]) return picks[0]
