@@ -1,6 +1,6 @@
 # CavCode releases
 
-## Unreleased
+## 0.2.14
 
 - A new look for the interface, after Claude Code's, in CavCode's colours. It
   opens with a header: the CavChat mark, `CavCode v<version>`, the model and
