@@ -44,7 +44,7 @@ const converting = new Map<string, Promise<void>>()
  * user, who is told how: CavCode never downloads without being asked (the same rule as CavChat). The answer is a 400,
  * not the runtime's 409, which the session would retry: nothing changes until the user acts.
  */
-async function reconverted(id: string, request: Request): Promise<Response> {
+async function reconverted(id: string, again: () => Promise<Response>): Promise<Response> {
   const entry = (await MeshClient.catalogInfo().catch(() => undefined))?.models.find((item) => item.id === id)
   const how = `choose it in /download in CavCode, or run: cavcode models pull ${id}`
   if (!entry || !MeshClient.reconvertsFromStore(entry))
@@ -60,7 +60,7 @@ async function reconverted(id: string, request: Request): Promise<Response> {
   } catch (error) {
     return errorResponse(400, "MESH-E-RECONVERT", MeshClient.explain(error, entry, how))
   }
-  return fetch(request)
+  return again()
 }
 
 function errorResponse(status: number, code: string, message: string) {
@@ -249,7 +249,10 @@ export const ProviderPlugin = define({
           if (event.response.status === 409) {
             const text = await event.response.clone().text()
             if (!text.includes("MESH-E-RECONVERT")) return
-            event.response = await reconverted(event.model.id, event.request.clone())
+            // Sent again as it left: the same body, headers and signal (the chat requests carry a JSON body).
+            const body = await event.request.clone().text()
+            const request = new Request(event.request.url, { ...requestInit(event.request), body })
+            event.response = await reconverted(event.model.id, () => fetch(request))
             return
           }
           if (event.response.status !== 404) return
