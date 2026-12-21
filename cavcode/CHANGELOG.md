@@ -1,6 +1,6 @@
 # CavCode releases
 
-## Unreleased
+## 0.2.12
 
 - A model version that needs something the model runtime cannot do yet (a
   catalog entry's `requires`, such as Ollama's per-tensor layout) is listed as
