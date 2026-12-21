@@ -8,10 +8,12 @@
   downloads it again is never downloaded without asking: `cavcode models` and
   `/download` say "convert again · downloads 575 MB", and a chat says how to
   start it (`cavcode models pull <id>`, or pick it in `/download`).
-- The model runtime is cavs-mesh 0.9.9: Mistral 3 (Devstral Small 2),
+- The model runtime is cavs-mesh 0.9.10: Mistral 3 (Devstral Small 2),
   StarCoder and StarCoder 2, Molmo 3 and Granite 3.2 Vision; tool prompts
-  written as transformers writes them; importer 2; a model resident on macOS
-  is counted once. An idle 0.9.4 runtime is replaced on the next start.
+  written as transformers writes them; tool calls of Mistral-vocabulary models
+  (Devstral) get the 9-character ids they expect; importer 2; a model resident
+  on macOS is counted once. An idle 0.9.4 runtime is replaced on the next
+  start.
 
 ## 0.2.12
 
