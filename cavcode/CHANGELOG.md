@@ -1,6 +1,6 @@
 # CavCode releases
 
-## Unreleased
+## 0.2.15
 
 - The CavChat mark in the welcome header is the brand's focus star: four
   curved blades around the focus frame, in seven rows, with the header's
