@@ -1,5 +1,21 @@
 # CavCode releases
 
+## Unreleased
+
+- A new look for the interface, after Claude Code's, in CavCode's colours. It
+  opens with a header: the CavChat mark, `CavCode v<version>`, the model and
+  its effort, the account and the folder. The prompt sits between two rules,
+  with `? for shortcuts` below it (type `?` for the list). While the model
+  works, a line above the prompt says for how long, how many tokens came and
+  how to interrupt. Messages, answers and tools are marked `❯`, `✦` and `●`;
+  the line under each turn and the token counts in the footer are gone.
+- `/context` (also `/tokens` and `/cost`) shows how full the model's context
+  is and the session's tokens, cache, turns, working time and speed. The
+  footer only warns when the context is nearly full
+  (`25% context left · /compact`).
+- Session tabs are off by default; `"tabs": { "mode": "auto" }` in
+  `~/.config/cavcode/cli.json` turns them back on.
+
 ## 0.2.13
 
 - Models converted by an older version of the model runtime are converted

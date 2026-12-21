@@ -84,6 +84,7 @@ import { locationKey, useData } from "../../context/data"
 import { useLocation } from "../../context/location"
 import { useArgs } from "../../context/args"
 import { Keymap, type KeymapCommand } from "../../context/keymap"
+import { cavcodeLook } from "@cavcode/cavcode/hooks/look"
 import { useInteractivity } from "../../context/interactivity"
 import { abbreviateHome } from "../../runtime"
 import { Slot } from "../../plugin/render"
@@ -1868,6 +1869,7 @@ export function Prompt(props: PromptProps) {
   return (
     <>
       <box ref={(r: BoxRenderable) => (anchor = r)} visible={props.visible !== false} width="100%">
+        <cavcodeLook.prompt.Working sessionID={props.sessionID} running={status() === "running"} armed={store.interrupt > 0} />
         <box
           width="100%"
           border={["left"]}
@@ -1876,7 +1878,9 @@ export function Prompt(props: PromptProps) {
             ...SplitBorder.customBorderChars,
             bottomLeft: "╹",
           }}
+          {...cavcodeLook.prompt.frame({ mode: () => store.mode })}
         >
+          <cavcodeLook.prompt.Chevron mode={store.mode} />
           <box
             paddingLeft={dimensions().width < 44 ? 1 : 2}
             paddingRight={dimensions().width < 44 ? 1 : 2}
@@ -1885,6 +1889,7 @@ export function Prompt(props: PromptProps) {
             backgroundColor={promptBg()}
             flexGrow={1}
             width="100%"
+            {...cavcodeLook.prompt.inner}
           >
             <Show when={richMedia() && config.prompt?.image_preview !== false && draftMedia().length > 0}>
               <box
@@ -2064,7 +2069,7 @@ export function Prompt(props: PromptProps) {
               cursorColor={disabled() ? theme.background.raised.base : theme.text.base}
               syntaxStyle={syntax()}
             />
-            <box flexDirection="row" flexShrink={0} paddingTop={1} gap={1} justifyContent="space-between">
+            <box flexDirection="row" flexShrink={0} paddingTop={1} gap={1} justifyContent="space-between" {...cavcodeLook.hidden}>
               <PromptMetadataRow
                 mode={store.mode}
                 agent={agentLabel()}
@@ -2090,6 +2095,7 @@ export function Prompt(props: PromptProps) {
             ...EmptyBorder,
             vertical: promptBg().a !== 0 ? "╹" : " ",
           }}
+          {...cavcodeLook.hidden}
         >
           <box
             height={1}
@@ -2108,7 +2114,8 @@ export function Prompt(props: PromptProps) {
             }
           />
         </box>
-        <box width="100%" flexDirection="row" justifyContent="space-between" gap={2}>
+        <cavcodeLook.prompt.Footer sessionID={props.sessionID} mode={store.mode} running={status() === "running"} text={store.prompt.text} />
+        <box width="100%" flexDirection="row" justifyContent="space-between" gap={2} {...cavcodeLook.hidden}>
           <Slot path="prompt.footer" input={footerInput()}>
             <Slot path="prompt.footer.status" input={footerInput()}>
               <box

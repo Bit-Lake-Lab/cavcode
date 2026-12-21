@@ -252,7 +252,7 @@ async function firstRun(context: Plugin.Context) {
   if (choice === "choose") void showCatalog(context)
 }
 
-function Progress(props: { context: Plugin.Context }) {
+export function Progress(props: { context: Plugin.Context }) {
   const theme = props.context.theme
   return (
     <For each={downloads()}>
@@ -270,7 +270,7 @@ function Progress(props: { context: Plugin.Context }) {
   )
 }
 
-function NoModel(props: { context: Plugin.Context }) {
+export function NoModel(props: { context: Plugin.Context }) {
   return (
     <Show when={!installed().length && !downloads().length}>
       <box flexShrink={0} onMouseUp={() => props.context.keymap.dispatch("cavcode.download")}>

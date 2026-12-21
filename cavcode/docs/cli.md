@@ -101,12 +101,24 @@ pair`, `cavcode machine`, `cavcode github`, `cavcode web`.
 | `/remote`                                 | Turn remote access on or off, see the devices and key fingerprints                       |
 | `/account` (aliases `/login`, `/logout`)  | Account menu: remote access, models, account page, help, sign out                        |
 | `/issue [<title>]` (alias `/report`)      | Report an issue to Bit Lake Lab Support (also in `/account`)                             |
+| `/context` (aliases `/tokens`, `/cost`)   | How full the model's context is; the session's tokens, cache, turns, working time, speed |
 
-`/connect`, `/usage` and `/pair` are not available. The home screen footer
-shows the account (`● name@example.com` or `○ not signed in`) and
-`no model · /download` until a model is downloaded, and `↓ <model> 42%` while a
-model downloads, whether the download started in CavCode or in CavChat. With
-remote access on, both footers show `◉ Remote on` (`◉ Remote on · 2 devices`).
+`/connect`, `/usage` and `/pair` are not available.
+
+The interface opens with a header: the CavChat mark, `CavCode v<version>`, the
+model (`Qwen 3.5 9B with high effort` when an effort is chosen) and the
+account (`name@example.com` or `not signed in`; `No model yet · /download`
+until a model is downloaded), and the folder. A session shows the same header
+above its first message. The prompt sits between two rules. Below it,
+`? for shortcuts` (type `?` in an empty prompt for the list) and, on the
+right: `↓ <model> 42%` while a model downloads, whether the download started
+in CavCode or in CavChat; `⏸ plan mode` for an agent other than build;
+`⏵⏵ auto-accept on`; `25% context left · /compact` once three quarters of the
+context are used; and `◉ Remote on` (`◉ Remote on · 2 devices`) with remote
+access on. While the model works, the line above the prompt says for how
+long, how many tokens came and how to interrupt:
+`✦ Thinking… (13s · ↓ 1.2k tokens · esc to interrupt)`. Session tabs are off;
+`"tabs": { "mode": "auto" }` in `~/.config/cavcode/cli.json` turns them on.
 
 ## Reporting an issue
 

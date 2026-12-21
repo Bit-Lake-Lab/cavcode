@@ -23,6 +23,7 @@ import { canonicalToolName } from "../../util/tool-display"
 import { useSessionLinks } from "../../ui/session-link"
 import { useInlineMath } from "../../ui/inline-math"
 import { useFindHighlight } from "./find-view"
+import { cavcodeLook } from "@cavcode/cavcode/hooks/look"
 
 export const INLINE_TOOL_ICON_WIDTH = 2
 
@@ -224,6 +225,7 @@ export function TextPart(props: {
   return (
     <Show when={props.part.text.trim()}>
       <box paddingLeft={3} flexShrink={0}>
+        <cavcodeLook.session.Bullet />
         {/* Configure custom nodes before parsing; apply content before streaming so completion keeps the final tokens. */}
         <markdown
           ref={(renderable) => {
@@ -293,8 +295,15 @@ export function InlineToolRow(props: {
   onMouseOut?: () => void
   onMouseUp?: (event: MouseEvent) => void
 }) {
+  const cavcodeIconColor = cavcodeLook.session.useToolIconColor()
   return (
-    <box paddingLeft={3} onMouseOver={props.onMouseOver} onMouseOut={props.onMouseOut} onMouseUp={props.onMouseUp}>
+    <box
+      paddingLeft={3}
+      onMouseOver={props.onMouseOver}
+      onMouseOut={props.onMouseOut}
+      onMouseUp={props.onMouseUp}
+      {...cavcodeLook.session.toolRow}
+    >
       <Switch>
         <Match when={props.spinner}>
           <Show when={props.status} fallback={<Spinner color={props.color} children={props.children} />}>
@@ -313,10 +322,10 @@ export function InlineToolRow(props: {
             <box flexDirection="row">
               <text
                 width={INLINE_TOOL_ICON_WIDTH}
-                fg={props.failed ? props.errorColor : (props.iconColor ?? props.color)}
+                fg={cavcodeIconColor(props) ?? (props.failed ? props.errorColor : (props.iconColor ?? props.color))}
                 attributes={props.denied ? TextAttributes.STRIKETHROUGH : undefined}
               >
-                {props.icon}
+                {cavcodeLook.session.toolIcon(props) ?? props.icon}
               </text>
               <Show
                 when={props.status}

@@ -132,6 +132,7 @@ import { stringWidth } from "../../util/string-width"
 import { useArgs } from "../../context/args"
 import { withTimestampedFallback } from "@opencode/util/session-title-fallback"
 import { SessionTurn } from "@opencode/util/session-turn"
+import { cavcodeLook } from "@cavcode/cavcode/hooks/look"
 import { TextBoundary } from "@opencode/util/text-boundary"
 import { useSessionTabs, type ScrollAnchor } from "../../context/session-tabs"
 import { createSingleFlight } from "../../util/single-flight"
@@ -1861,7 +1862,7 @@ export function Session(props: {
           paddingRight={dimensions().width < 44 ? 1 : 2}
         >
           <Show when={session()}>
-            <box flexGrow={1} minHeight={0} position="relative">
+            <box flexGrow={1} minHeight={0} position="relative" {...cavcodeLook.session.flow}>
               <scrollbox
                 ref={(r) => {
                   scroll = r
@@ -2016,6 +2017,7 @@ export function Session(props: {
                 </Match>
               </Switch>
             </box>
+            <cavcodeLook.session.Spacer />
           </Show>
         </box>
       </box>
@@ -2037,6 +2039,7 @@ function SessionRowView(props: SessionRowViewProps) {
   })
   return (
     <box ref={setTarget} id={sessionRowID(props.row, props.boundaryID)} marginTop={1} flexShrink={0}>
+      <cavcodeLook.session.Top row={props.row} />
       <Switch>
         <Match when={props.row.type === "group" ? props.row : undefined}>
           {(row) => (
@@ -2431,7 +2434,11 @@ function AssistantFooter(props: { message: SessionMessageAssistant }) {
         </Switch>
       </Show>
       <AssistantRetry retry={props.message.retry} />
-      <box paddingLeft={3} marginTop={props.message.retry || (props.message.error && !interrupted()) ? 1 : 0}>
+      <box
+        paddingLeft={3}
+        marginTop={props.message.retry || (props.message.error && !interrupted()) ? 1 : 0}
+        {...cavcodeLook.session.turnFooter(interrupted)}
+      >
         <text>
           <span style={{ fg: props.message.error ? theme.text.muted : local.agent.color(props.message.agent) }}>
             {Locale.titlecase(props.message.agent)}
@@ -2833,7 +2840,9 @@ function UserMessage(props: { message: SessionMessageUser }) {
         borderColor={delivery() ? theme.border.base : color()}
         customBorderChars={SplitBorder.customBorderChars}
         backgroundColor={theme.background.raised.base}
+        {...cavcodeLook.session.userOuter}
       >
+        <cavcodeLook.session.UserChevron />
         <Show when={richMedia()} fallback={<SessionImages images={images()} paddingLeft={2} />}>
           <SessionMedia match={inPart(props.message.id, "file")} paddingLeft={2} />
         </Show>
@@ -2874,6 +2883,7 @@ function UserMessage(props: { message: SessionMessageUser }) {
           paddingRight={2}
           backgroundColor={hover() ? theme.decrease(theme.background.raised.base) : theme.background.raised.base}
           flexShrink={0}
+          {...cavcodeLook.session.userInner}
         >
           <FindText
             part={{ messageID: props.message.id, partID: "message", text: props.message.text }}
@@ -3372,7 +3382,9 @@ function BlockTool(props: BlockToolProps) {
         if (renderer.getSelection()?.getSelectedText()) return
         props.onClick?.()
       }}
+      {...cavcodeLook.session.block}
     >
+      <cavcodeLook.session.BlockMarks part={props.part} error={error()} />
       <Show
         when={props.path}
         fallback={
