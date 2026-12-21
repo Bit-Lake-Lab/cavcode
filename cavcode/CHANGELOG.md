@@ -1,5 +1,12 @@
 # CavCode releases
 
+## Unreleased
+
+- The CavChat mark in the welcome header is the brand's focus star: four
+  curved blades around the focus frame, in seven rows, with the header's
+  three lines beside the frame. The large mark above the wordmark has the
+  same shape.
+
 ## 0.2.14
 
 - A new look for the interface, after Claude Code's, in CavCode's colours. It

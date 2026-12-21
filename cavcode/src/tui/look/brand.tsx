@@ -6,10 +6,18 @@ import { For } from "solid-js"
 import { shade } from "../mark"
 
 /**
- * The CavChat mark in three rows of quadrant blocks: the side bars, the diamond and the focus point in its centre, as
- * the large mark of `../mark.tsx` draws them.
+ * The CavChat mark in seven rows, the shape of `../mark.tsx` drawn smaller: four curved blades, steep beside the
+ * vertical axis and sweeping out to sharp side points, in quadrant blocks, and the focus frame in heavy box corners.
  */
-export const miniMark = ["    ▄▀▄    ", "██▌█ █ █▐██", "    ▀▄▀    "]
+export const miniMark = [
+  "        ▗█▖        ",
+  "       ▟▘ ▝▙       ",
+  "   ▄▄▛▘┏━ ━┓▝▜▄▄   ",
+  "▗▄█▀▀         ▀▀█▄▖",
+  "   ▀▀▙▖┗━ ━┛▗▟▀▀   ",
+  "       ▜▖ ▗▛       ",
+  "        ▝█▘        ",
+]
 
 /** True on a light background, where the gradient is drawn darker. */
 export function isLight(background: RGBA) {

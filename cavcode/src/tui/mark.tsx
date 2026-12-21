@@ -1,19 +1,21 @@
-// The CavChat mark above the CavCode wordmark on the home screen (FORK.md §5, hook H16): the four-pointed star with
-// concave sides and the focus frame in its centre, drawn in half blocks like the wordmark, and coloured across with the
-// mark's violet → blue → cyan gradient. It is left out when the terminal is too small to show it whole.
+// The CavChat mark above the CavCode wordmark (FORK.md §5, hook H16), the brand's "focus star" (cavchat-cloud
+// brand/): four curved blades, steep beside the vertical axis and sweeping out to sharp side points, drawn in quadrant
+// blocks, around the focus frame, drawn in heavy box corners, and coloured across with the mark's violet → blue → cyan
+// gradient. The welcome header draws the same shape smaller (`look/brand.tsx`). It is left out when the terminal is too
+// small to show it whole.
 import { RGBA } from "@opentui/core"
 import { For, Show } from "solid-js"
 
 export const mark = [
-  "             █             ",
-  "            █ █            ",
-  "          ▄▀   ▀▄          ",
-  "     ▄▄▄█▀ █▀ ▀█ ▀█▄▄▄     ",
-  " █████               █████ ",
-  "     ▀▀▀█▄ █▄ ▄█ ▄█▀▀▀     ",
-  "          ▀▄   ▄▀          ",
-  "            █ █            ",
-  "             █             ",
+  "           ▗█▖           ",
+  "          ▟▘ ▝▙          ",
+  "        ▗▟▘   ▝▙▖        ",
+  "   ▄▄▄▛▀ ┏━━ ━━┓ ▀▜▄▄▄   ",
+  "▗▄▄█▀▀             ▀▀█▄▄▖",
+  "   ▀▀▀▙▄ ┗━━ ━━┛ ▄▟▀▀▀   ",
+  "        ▝▜▖   ▗▛▘        ",
+  "          ▜▖ ▗▛          ",
+  "           ▝█▘           ",
 ]
 
 /** The smallest terminal that shows the mark, the wordmark and the prompt without squeezing them. */
