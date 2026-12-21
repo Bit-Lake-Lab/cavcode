@@ -1,6 +1,6 @@
 # CavCode releases
 
-## Unreleased
+## 0.2.11
 
 - An update says what it downloads on this computer: `cavcode models` and
   `/download` show "update · downloads 683 MB" when only part of the model
