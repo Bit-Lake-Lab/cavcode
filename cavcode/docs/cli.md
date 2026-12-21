@@ -189,7 +189,8 @@ that it is exactly the file the list names, and prepares it for this computer.
   `retired: no longer offered, remove only`, and can be removed, but not
   installed again or updated.
 - A model that needs a newer CavCode says so (`needs a newer CavCode`, listed
-  with `--all`); `cavcode upgrade` installs the newer one.
+  with `--all`): it was converted by a newer importer, or it needs something
+  this model runtime cannot do yet. `cavcode upgrade` installs the newer one.
 - When the list cannot be refreshed (no connection), CavCode uses the last one
   it received and says so: `The model list could not be refreshed, so this is
 the last one received.`

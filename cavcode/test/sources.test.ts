@@ -166,6 +166,34 @@ test("a model that needs a newer importer asks for a newer CavCode", async () =>
   await expect(MeshClient.pull("future-test")).rejects.toMatchObject({ code: "MESH-E-ENGINE-TOO-OLD" })
 })
 
+test("a version that needs a runtime feature this one lacks asks for a newer CavCode, and nothing breaks", async () => {
+  // The fake runtime has the feature "sources" only (FAKE_MESH_FEATURES): hf-test now needs one it lacks.
+  await fake("catalog", { model: "hf-test", set: { requires: ["ollama-tensors"] } })
+  try {
+    expect(await MeshClient.catalogInfo()).toMatchObject({ features: ["sources"] })
+    const table = await printed(() => models.list({ json: false, all: false }))
+    expect(table).not.toContain("hf-test")
+    expect(await printed(() => models.list({ json: false, all: true }))).toMatch(
+      /hf-test.*needs a newer CavCode \(cavcode upgrade\)/,
+    )
+    const json = JSON.parse(await printed(() => models.list({ json: true, all: true })))
+    expect(json.find((item: { id: string }) => item.id === "hf-test")).toMatchObject({
+      requires: ["ollama-tensors"],
+      needs_update: true,
+    })
+    await expect(models.pull({ id: "hf-test" })).rejects.toThrow(
+      "This model needs a newer version of CavCode. Update CavCode (cavcode upgrade), then run cavcode models pull hf-test.",
+    )
+    // Asked anyway (an older CavCode, another app), the runtime refuses it with the same code.
+    await expect(MeshClient.pull("hf-test")).rejects.toMatchObject({ code: "MESH-E-ENGINE-TOO-OLD" })
+    // A feature the runtime has changes nothing.
+    await fake("catalog", { model: "hf-test", set: { requires: ["sources"] } })
+    expect(await printed(() => models.list({ json: false, all: false }))).toMatch(/hf-test\s+HF Test/)
+  } finally {
+    await fake("catalog", { model: "hf-test", set: { requires: null } })
+  }
+})
+
 test("no space: the bytes needed and free, and how much to free", async () => {
   await fake("fail", {
     model: "hf-test",

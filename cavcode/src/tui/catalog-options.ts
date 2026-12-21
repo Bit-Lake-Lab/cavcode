@@ -16,8 +16,8 @@ export interface CatalogView {
 }
 
 /** What the dialog says about an entry. */
-export function status(entry: CatalogModel, view: CatalogView, importer: number | undefined) {
-  const newer = MeshClient.needsNewer(entry, importer)
+export function status(entry: CatalogModel, view: CatalogView, runtime: MeshClient.Runtime | undefined) {
+  const newer = MeshClient.needsNewer(entry, runtime)
   const fits = !entry.min_ram_gb || entry.min_ram_gb <= view.ram + 0.5
   if (view.downloading(entry.id)) return "installing"
   if (view.installed.has(entry.id)) {
@@ -50,15 +50,15 @@ export function sizeLine(entry: CatalogModel) {
 }
 
 /** The dialog's rows for CavCode's catalog entries (`info.models`, already those whose `products` has `code`). */
-export function catalogOptions(info: Pick<Catalog, "models" | "importer">, view: CatalogView) {
+export function catalogOptions(info: Pick<Catalog, "models" | "importer" | "features">, view: CatalogView) {
   return MeshClient.listed(info.models, view.installed).map((entry) => {
     const isInstalled = view.installed.has(entry.id)
-    const newer = MeshClient.needsNewer(entry, info.importer)
+    const newer = MeshClient.needsNewer(entry, info)
     const fits = !entry.min_ram_gb || entry.min_ram_gb <= view.ram + 0.5
     return {
       title: entry.name ?? entry.id,
       value: entry,
-      description: [sizeLine(entry), status(entry, view, info.importer)].filter(Boolean).join(" · "),
+      description: [sizeLine(entry), status(entry, view, info)].filter(Boolean).join(" · "),
       category: isInstalled
         ? "Installed"
         : newer

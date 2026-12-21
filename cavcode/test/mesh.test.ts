@@ -109,8 +109,8 @@ test("the catalog lists only CavCode's models; a pull, the cache file and remova
   const catalog = await MeshClient.catalog()
   expect(catalog.map((entry) => entry.id)).toEqual(["tiny-test", "huge-test", "hf-test", "retired-test", "future-test"])
   // Not offered: too large for this computer, retired, or needing a newer importer than the runtime's.
-  expect(MeshClient.offered(catalog, 1).map((entry) => entry.id)).toEqual(["tiny-test", "hf-test"])
-  expect(MeshClient.recommended(catalog, 1)?.id).toBe("tiny-test")
+  expect(MeshClient.offered(catalog, { importer: 1 }).map((entry) => entry.id)).toEqual(["tiny-test", "hf-test"])
+  expect(MeshClient.recommended(catalog, { importer: 1 })?.id).toBe("tiny-test")
   const phases: string[] = []
   await MeshClient.pull("tiny-test", { onProgress: (progress) => phases.push(progress.phase) })
   expect([...new Set(phases)]).toEqual(["resolve", "download", "verify", "convert", "check", "cleanup"])

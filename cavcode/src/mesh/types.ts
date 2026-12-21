@@ -79,6 +79,11 @@ export interface CatalogModel {
   readonly publisher?: Publisher
   /** Catalog v5: the oldest importer whose conversion this version accepts (a runtime with an older one cannot). */
   readonly importer_min?: number
+  /**
+   * Catalog v5: the runtime features this version needs, as `["ollama-tensors"]` (SOURCES.md §6). A runtime that lacks
+   * one refuses the install with `MESH-E-ENGINE-TOO-OLD`.
+   */
+  readonly requires?: readonly string[]
   readonly sources?: readonly { readonly kind?: Publisher }[]
 }
 
@@ -92,6 +97,8 @@ export interface Catalog {
   readonly offline?: boolean
   /** The runtime's importer (catalog v5). */
   readonly importer?: number
+  /** The runtime's features: its catalog does not say them, so `catalogInfo` adds those of its status. */
+  readonly features?: readonly string[]
 }
 
 /** An installed model (`GET /v1/models`); the runtime copies `name` and `size_bytes` from the catalog. */

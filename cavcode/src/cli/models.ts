@@ -11,18 +11,18 @@ import { line, style, table } from "./output"
 
 type Pulls = NonNullable<Status["pulls"]>
 
-function describe(entry: CatalogModel, installed: Set<string>, ram: number, pulls: Pulls, importer?: number) {
+function describe(entry: CatalogModel, installed: Set<string>, ram: number, pulls: Pulls, runtime: MeshClient.Runtime) {
   const pull = pulls.find((item) => item.model === entry.id)
   if (pull) return style.cyan(MeshClient.describeProgress(pull as PullProgress))
   if (installed.has(entry.id)) {
     if (entry.retired) return style.yellow("retired: no longer offered, remove only")
     if (entry.update_available)
-      return MeshClient.needsNewer(entry, importer)
+      return MeshClient.needsNewer(entry, runtime)
         ? style.dim("update needs a newer CavCode")
         : style.yellow(MeshClient.updateLabel(entry))
     return style.green("installed")
   }
-  if (MeshClient.needsNewer(entry, importer)) return style.dim(`needs a newer CavCode (${MeshClient.updateCommand})`)
+  if (MeshClient.needsNewer(entry, runtime)) return style.dim(`needs a newer CavCode (${MeshClient.updateCommand})`)
   if (entry.min_ram_gb && entry.min_ram_gb > ram + 0.5) return style.dim(`needs ${entry.min_ram_gb} GB of memory`)
   const tier = MeshClient.tier(entry)
   return tier ? `recommended (${tier})` : ""
@@ -38,7 +38,7 @@ export async function list(input: { readonly json: boolean; readonly all: boolea
   const known = new Map(MeshClient.knownEntries(sync).map((entry) => [entry.id, entry]))
   const ram = MeshClient.ramGb()
   const entries = MeshClient.listed(catalog, installed).filter(
-    (entry) => input.all || installed.has(entry.id) || MeshClient.offered([entry], info.importer).length,
+    (entry) => input.all || installed.has(entry.id) || MeshClient.offered([entry], info).length,
   )
   const settings = Settings.read()
   if (input.json) {
@@ -52,7 +52,7 @@ export async function list(input: { readonly json: boolean; readonly all: boolea
             // What `cavcode models pull` downloads now: the update's own size for an installed model with one.
             downloads_bytes: MeshClient.downloadSize({ ...entry, installed: installed.has(entry.id) }),
             ...(MeshClient.publisher(entry) ? { from: MeshClient.publisher(entry) } : {}),
-            ...(MeshClient.needsNewer(entry, info.importer) ? { needs_update: true } : {}),
+            ...(MeshClient.needsNewer(entry, info) ? { needs_update: true } : {}),
           })),
           ...also.map((model) => ({
             id: model.id,
@@ -82,7 +82,7 @@ export async function list(input: { readonly json: boolean; readonly all: boolea
     MeshClient.formatBytes(entry.size_bytes),
     context(entry.context_length),
     MeshClient.publisher(entry) ?? "",
-    describe(entry, installed, ram, pulls, info.importer),
+    describe(entry, installed, ram, pulls, info),
   ])
   const theirs = also.map((model) => [
     settings.model === model.id ? style.green("*") : " ",
@@ -103,7 +103,7 @@ export async function list(input: { readonly json: boolean; readonly all: boolea
     )
   if (info.offline) line(`\n${style.yellow(MeshClient.offlineNote)}`)
   if (!installed.size) {
-    const pick = MeshClient.recommended(catalog, info.importer)
+    const pick = MeshClient.recommended(catalog, info)
     if (pick) line(`\nDownload a model made for coding with: cavcode models pull ${pick.id}`)
   } else if (!settings.model) line("\nChoose the default with: cavcode models use <id>")
 }
@@ -132,7 +132,7 @@ export async function pull(input: { readonly id: string }) {
         ? `${entry.name ?? entry.id} is retired: it is no longer offered or updated. It keeps working until you remove it with: cavcode models rm ${entry.id}`
         : MeshClient.explain(new MeshError("model_retired", `${entry.id} is retired`), entry),
     )
-  if (MeshClient.needsNewer(entry, info.importer))
+  if (MeshClient.needsNewer(entry, info))
     throw new Error(MeshClient.explain(new MeshError("MESH-E-ENGINE-TOO-OLD", "importer too old"), entry))
   if (info.offline) line(style.yellow(MeshClient.offlineNote))
   const from = MeshClient.publisher(entry)

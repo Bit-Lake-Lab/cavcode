@@ -442,6 +442,15 @@ export function startFakeMesh(options: FakeMeshOptions = {}) {
                 code: "MESH-E-ENGINE-TOO-OLD",
                 message: `${entry.id} needs importer ${entry.importer_min}, this runtime has ${importer}`,
               })
+            // As runtime 0.9.4 says it: a version whose `requires` names a feature this runtime lacks.
+            const lacking = sources
+              ? ((entry.requires ?? []) as string[]).find((item) => !features.includes(item))
+              : undefined
+            if (lacking)
+              return fail({
+                code: "MESH-E-ENGINE-TOO-OLD",
+                message: `unsupported: MESH-E-ENGINE-TOO-OLD: ${entry.id} v${entry.version ?? 1} needs the runtime feature ${lacking}, which this runtime lacks: update the app`,
+              })
             streams++
             const total = (entry.download_bytes ?? entry.size_bytes) as number
             const progress = (phase: string, done: number) => {
