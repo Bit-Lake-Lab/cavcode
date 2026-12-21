@@ -2,22 +2,12 @@
 import "./lib/home"
 import { expect, test } from "bun:test"
 import { fits, mark, room, shade } from "../src/tui/mark"
+import { expectStar } from "./lib/mark"
 
-test("the mark is a symmetric star of equal rows, centred on its middle column", () => {
-  const width = mark[0]!.length
-  expect(width % 2).toBe(1)
+test("the mark is the focus star: symmetric both ways, the frame around its centre", () => {
   expect(mark.length).toBeGreaterThanOrEqual(7)
   expect(mark.length).toBeLessThanOrEqual(9)
-  const flip = (line: string) => Array.from(line).reverse().join("")
-  const upside = (line: string) => line.replaceAll("▀", "x").replaceAll("▄", "▀").replaceAll("x", "▄")
-  for (const [index, line] of mark.entries()) {
-    expect(line.length).toBe(width)
-    // Only half blocks, full blocks and spaces: they render in every terminal font.
-    expect(line).toMatch(/^[ █▀▄]+$/)
-    expect(flip(line)).toBe(line)
-    expect(upside(mark[mark.length - 1 - index]!)).toBe(line)
-  }
-  expect(mark[0]![(width - 1) / 2]).not.toBe(" ")
+  expectStar(mark)
 })
 
 test("the mark shows only when the terminal has room for it and the prompt", () => {

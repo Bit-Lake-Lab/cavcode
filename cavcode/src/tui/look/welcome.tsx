@@ -1,8 +1,12 @@
-// The welcome header (FORK.md §5.1): the small CavChat mark and three lines beside it, the way Claude Code opens.
+// The welcome header (FORK.md §5.1): the CavChat mark and three lines beside it, the way Claude Code opens.
 //
-//    ▄▀▄      CavCode v0.2.14
-//  ██▌█ █ █▐██  Qwen 3.5 9B with high effort · ada@example.com
-//    ▀▄▀      ~/code/project
+//          ▗█▖
+//         ▟▘ ▝▙
+//     ▄▄▛▘┏━ ━┓▝▜▄▄     CavCode v0.2.15
+//  ▗▄█▀▀         ▀▀█▄▖  Qwen 3.5 9B with high effort · ada@example.com
+//     ▀▀▙▖┗━ ━┛▗▟▀▀     ~/code/project
+//         ▜▖ ▗▛
+//          ▝█▘
 //
 // It opens the home screen and stays at the top of every session's transcript.
 import { createMemo, Show } from "solid-js"
@@ -44,8 +48,8 @@ export function Welcome(props: { sessionID?: string }) {
   })
   const variant = createMemo(() => local.model.variant.current())
   const who = createMemo(() => account()?.email ?? account()?.name)
-  // The mark needs 11 columns and a gap; a narrow terminal keeps only the text.
-  const showMark = () => dimensions().width >= 40
+  // The mark needs 19 columns and a gap, and seven rows; a narrow or short terminal keeps only the text.
+  const showMark = () => dimensions().width >= 50 && dimensions().height >= 20
   // Recreated whenever a line changes: the transcript lays out a row again only when it is new.
   const lines = createMemo(
     () => ({
@@ -64,7 +68,7 @@ export function Welcome(props: { sessionID?: string }) {
           <Show when={showMark()}>
             <MiniMark background={theme.background.base} />
           </Show>
-          <box flexDirection="column" flexShrink={1} minWidth={0}>
+          <box flexDirection="column" flexShrink={1} minWidth={0} justifyContent="center">
             <text fg={theme.text.base} wrapMode="none" truncate>
               <b>{Brand.name}</b>
               <span style={{ fg: theme.text.muted }}> v{Brand.version}</span>

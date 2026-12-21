@@ -7,6 +7,8 @@ import { resolve } from "../../packages/tui/src/config"
 import { cavcodeLook } from "../src/hooks/look"
 import { cavcodeTabs } from "../src/hooks/tabs"
 import { miniMark } from "../src/tui/look/brand"
+import { mark } from "../src/tui/mark"
+import { expectStar } from "./lib/mark"
 import { sessionStats, statsRows } from "../src/tui/look/context"
 import { off, on } from "../src/tui/look"
 import { contextWarning, elapsed, tokenCount } from "../src/tui/look/prompt"
@@ -37,18 +39,10 @@ test("session tabs are off unless the person turns them on", () => {
   expect(resolve({ tabs: { mode: "auto" } }, options).tabs.mode).toBe("auto")
 })
 
-test("the small mark is three rows of the same width, symmetric left to right", () => {
-  const width = miniMark[0]!.length
-  for (const line of miniMark) {
-    expect(line.length).toBe(width)
-    expect(line).toMatch(/^[ █▀▄▌▐]+$/)
-  }
-  const flip = (line: string) =>
-    Array.from(line)
-      .reverse()
-      .map((cell) => (cell === "▌" ? "▐" : cell === "▐" ? "▌" : cell))
-      .join("")
-  for (const line of miniMark) expect(flip(line)).toBe(line)
+test("the header's mark is the focus star of the large mark, smaller", () => {
+  expect(miniMark).toHaveLength(7)
+  expectStar(miniMark)
+  expect(miniMark[0]!.length).toBeLessThan(mark[0]!.length)
 })
 
 test("the welcome header shortens the home folder and names the effort", () => {
