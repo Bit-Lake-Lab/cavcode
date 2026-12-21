@@ -41,13 +41,14 @@ const converting = new Map<string, Promise<void>>()
 /**
  * A model the runtime refused to load until it is converted again (`MESH-E-RECONVERT`, SOURCES.md §6). One converted
  * again from the store downloads nothing, so it is converted now and the request sent again; any other is left to the
- * user, who is told how: CavCode never downloads without being asked (the same rule as CavChat).
+ * user, who is told how: CavCode never downloads without being asked (the same rule as CavChat). The answer is a 400,
+ * not the runtime's 409, which the session would retry: nothing changes until the user acts.
  */
 async function reconverted(id: string, request: Request): Promise<Response> {
   const entry = (await MeshClient.catalogInfo().catch(() => undefined))?.models.find((item) => item.id === id)
   const how = `choose it in /download in CavCode, or run: cavcode models pull ${id}`
   if (!entry || !MeshClient.reconvertsFromStore(entry))
-    return errorResponse(409, "MESH-E-RECONVERT", MeshClient.reconvertMessage(entry ?? { id }, how))
+    return errorResponse(400, "MESH-E-RECONVERT", MeshClient.reconvertMessage(entry ?? { id }, how))
   const running =
     converting.get(id) ??
     MeshClient.pull(id, { reconvert: true }).finally(() => {
@@ -57,7 +58,7 @@ async function reconverted(id: string, request: Request): Promise<Response> {
   try {
     await running
   } catch (error) {
-    return errorResponse(409, "MESH-E-RECONVERT", MeshClient.explain(error, entry, how))
+    return errorResponse(400, "MESH-E-RECONVERT", MeshClient.explain(error, entry, how))
   }
   return fetch(request)
 }

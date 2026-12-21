@@ -81,6 +81,12 @@ test("a model kept as it is is converted again from the store, and the request g
 test("a model whose conversion downloads it again is not downloaded: the user is told how", async () => {
   const messages = await prompt("hf-test", "Create hello.txt")
   expect(pulls("hf-test")).toEqual([])
+  // Said once: the session does not retry what only the user can change. The title and the turn ask one time each.
+  const chats = mesh.requests.filter(
+    (request) => request.path === "/v1/chat/completions" && request.body?.model === "hf-test",
+  )
+  expect(chats.filter((request) => (request.body.tools?.length ?? 0) > 0).length).toBe(1)
+  expect(chats.length).toBeLessThanOrEqual(2)
   const said = JSON.stringify(messages)
   expect(said).toContain(
     "HF Test has to be converted again for this version of CavCode, which downloads it again (4.0 MB). To do it, choose it in /download in CavCode, or run: cavcode models pull hf-test.",
