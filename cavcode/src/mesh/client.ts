@@ -143,8 +143,15 @@ export async function catalogInfo(endpoint?: Endpoint): Promise<Catalog> {
   const runtime = endpoint ?? (await ensure())
   const response = await call(runtime, "/v1/catalog")
   const body = (await response.json()) as Partial<Catalog>
-  const features = Array.isArray(body.features) ? body.features : runtime.features
-  return { ...body, ...(features ? { features } : {}), models: Array.isArray(body.models) ? body.models : [] }
+  // The state file has the features; a runtime named by CAVCODE_MESH_URL is asked for them (its status).
+  const features = Array.isArray(body.features)
+    ? body.features
+    : (runtime.features ?? (await status(runtime).catch(() => undefined))?.features)
+  return {
+    ...body,
+    ...(Array.isArray(features) ? { features } : {}),
+    models: Array.isArray(body.models) ? body.models : [],
+  }
 }
 
 /** Every catalog entry, CavChat's own included. */
