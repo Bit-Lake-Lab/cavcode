@@ -6,6 +6,10 @@
   `/download` show "update · downloads 683 MB" when only part of the model
   changed (cavs-mesh 0.9.2 onward), and the whole model when the runtime
   cannot say. `cavcode models --json` gives it as `downloads_bytes`.
+- The model runtime is cavs-mesh 0.9.3: it reports what an update downloads,
+  two installs that share a file take turns instead of failing, Mistral
+  models (v7 and v11 templates) call tools, Gemma 3n reads images, and a Gemma
+  tokenizer fix. An idle older runtime is replaced on the next start.
 
 ## 0.2.10
 
