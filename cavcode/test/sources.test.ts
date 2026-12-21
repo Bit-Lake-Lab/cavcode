@@ -194,6 +194,43 @@ test("a version that needs a runtime feature this one lacks asks for a newer Cav
   }
 })
 
+test("a copy from an older importer: the list says so, and pull converts it again (SOURCES.md §6)", async () => {
+  await printed(() => models.pull({ id: "hf-test" }))
+  await printed(() => models.pull({ id: "tiny-test" }))
+  await fake("catalog", { model: "hf-test", set: { importer_min: 1, convert: { type: "Q8_0" } } })
+  await fake("catalog", { model: "tiny-test", set: { convert: { type: "keep" } } })
+  await fake("stale", { model: "hf-test", importer: 0 })
+  await fake("stale", { model: "tiny-test", importer: 0 })
+  try {
+    const table = await printed(() => models.list({ json: false, all: false }))
+    expect(table).toMatch(/hf-test.*convert again · downloads 4\.0 MB/)
+    expect(table).toMatch(/tiny-test.*converts again when used \(nothing to download\)/)
+    const json = JSON.parse(await printed(() => models.list({ json: true, all: false })))
+    expect(json.find((item: { id: string }) => item.id === "hf-test")).toMatchObject({
+      reconvert: true,
+      downloads_bytes: 4_000_000,
+    })
+    expect(json.find((item: { id: string }) => item.id === "tiny-test")).toMatchObject({
+      reconvert: true,
+      downloads_bytes: 0,
+    })
+    expect(await printed(() => models.pull({ id: "hf-test" }))).toContain(
+      "Converting HF Test again (downloads 4.0 MB) from Hugging Face",
+    )
+    expect(await printed(() => models.pull({ id: "tiny-test" }))).toContain(
+      "Converting Tiny Test again (nothing to download)",
+    )
+    const after = await printed(() => models.list({ json: false, all: false }))
+    expect(after).toMatch(/hf-test.*installed/)
+    expect(after).toMatch(/tiny-test.*installed/)
+  } finally {
+    await fake("stale", { model: "hf-test", importer: null })
+    await fake("stale", { model: "tiny-test", importer: null })
+    await fake("catalog", { model: "hf-test", set: { convert: null } })
+    await fake("catalog", { model: "tiny-test", set: { convert: null } })
+  }
+})
+
 test("no space: the bytes needed and free, and how much to free", async () => {
   await fake("fail", {
     model: "hf-test",

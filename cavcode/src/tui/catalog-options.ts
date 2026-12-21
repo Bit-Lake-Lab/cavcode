@@ -27,7 +27,9 @@ export function status(entry: CatalogModel, view: CatalogView, runtime: MeshClie
         ? newer
           ? "update needs a newer CavCode"
           : MeshClient.updateLabel(entry)
-        : ""
+        : entry.reconvert
+          ? MeshClient.reconvertLabel(entry)
+          : ""
     if (view.model === entry.id) return ["default", state].filter(Boolean).join(" · ")
     return state || "installed"
   }

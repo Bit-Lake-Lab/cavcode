@@ -128,7 +128,12 @@ export function follow() {
 export const againInDownload = "pick it again in /download"
 
 /** Starts a download in the background; the status line and the download list follow it. */
-export function startDownload(id: string, name: string, done: (error?: Error) => void) {
+export function startDownload(
+  id: string,
+  name: string,
+  done: (error?: Error) => void,
+  options: { readonly reconvert?: boolean } = {},
+) {
   if (controllers.has(id)) return
   // A download started elsewhere is joined: the runtime runs one pull per model.
   const controller = new AbortController()
@@ -140,6 +145,7 @@ export function startDownload(id: string, name: string, done: (error?: Error) =>
     })
   update({ progress: { phase: "resolve" }, error: undefined, elsewhere: false, resuming: false })
   MeshClient.pull(id, {
+    reconvert: options.reconvert,
     signal: controller.signal,
     onProgress: (progress) => update({ progress, resuming: false }),
     onResume: () => update({ resuming: true }),

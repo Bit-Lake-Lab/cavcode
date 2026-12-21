@@ -1,5 +1,18 @@
 # CavCode releases
 
+## Unreleased
+
+- Models converted by an older version of the model runtime are converted
+  again. One kept as it is converts from what is already on the computer, with
+  nothing downloaded, the first time it is used. One whose conversion
+  downloads it again is never downloaded without asking: `cavcode models` and
+  `/download` say "convert again · downloads 575 MB", and a chat says how to
+  start it (`cavcode models pull <id>`, or pick it in `/download`).
+- The model runtime is cavs-mesh 0.9.9: Mistral 3 (Devstral Small 2),
+  StarCoder and StarCoder 2, Molmo 3 and Granite 3.2 Vision; tool prompts
+  written as transformers writes them; importer 2; a model resident on macOS
+  is counted once. An idle 0.9.4 runtime is replaced on the next start.
+
 ## 0.2.12
 
 - A model version that needs something the model runtime cannot do yet (a

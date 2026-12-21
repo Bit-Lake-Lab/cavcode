@@ -20,6 +20,7 @@ function describe(entry: CatalogModel, installed: Set<string>, ram: number, pull
       return MeshClient.needsNewer(entry, runtime)
         ? style.dim("update needs a newer CavCode")
         : style.yellow(MeshClient.updateLabel(entry))
+    if (entry.reconvert) return style.yellow(MeshClient.reconvertLabel(entry))
     return style.green("installed")
   }
   if (MeshClient.needsNewer(entry, runtime)) return style.dim(`needs a newer CavCode (${MeshClient.updateCommand})`)
@@ -135,17 +136,15 @@ export async function pull(input: { readonly id: string }) {
   if (MeshClient.needsNewer(entry, info))
     throw new Error(MeshClient.explain(new MeshError("MESH-E-ENGINE-TOO-OLD", "importer too old"), entry))
   if (info.offline) line(style.yellow(MeshClient.offlineNote))
-  const from = MeshClient.publisher(entry)
-  const update = entry.installed && entry.update_available
-  const size = MeshClient.formatBytes(MeshClient.downloadSize(entry))
-  const verb = !entry.installed ? "Installing" : update ? "Updating" : "Checking"
-  line(
-    `${verb} ${entry.name ?? entry.id}${size ? ` (${update ? `downloads ${size}` : size})` : ""}${from ? ` from ${from}` : ""}`,
-  )
+  // An installed copy from an older importer is converted again: asking for it with `pull` is the user's consent to
+  // download it again when that is needed (SOURCES.md §6).
+  const reconvert = MeshClient.convertsAgain(entry)
+  line(MeshClient.pullLine(entry))
   const tty = process.stderr.isTTY
   let last = ""
   try {
     await MeshClient.pull(entry.id, {
+      reconvert,
       onProgress: (progress) => {
         const label = MeshClient.phaseLabel(progress.phase)
         if (tty) process.stderr.write(`\r\x1b[2K${bar(progress)}`)
