@@ -28,12 +28,24 @@ export type Product = "chat" | "code" | (string & {})
 /** The first-run tier by memory: one value (catalog v1–v3), or one per product (v4). */
 export type Recommended = "small" | "medium" | "large" | (string & {})
 
-/** Sampling defaults from the model card, sent with each request unless the request already sets them. */
+/**
+ * A catalog entry's sampling (cavchat-cloud docs/MODELS.md §2). `temperature`, `top_p`, `top_k` and `min_p` are sent
+ * with each request unless the request already sets them. The runtime applies the penalties (cavs-mesh 0.9.15,
+ * feature `repetition-penalty`) and the thoughts' budget (0.9.16, `reasoning-budget`) itself where a request names
+ * none, so CavCode leaves them out. `max_tokens` is the answer length the model needs: the runtime ignores it, and
+ * CavCode asks for at least that much.
+ */
 export interface Sampling {
   readonly temperature?: number
   readonly top_p?: number
   readonly top_k?: number
   readonly min_p?: number
+  readonly max_tokens?: number
+  readonly repetition_penalty?: number
+  readonly presence_penalty?: number
+  readonly frequency_penalty?: number
+  readonly repeat_last_n?: number
+  readonly reasoning_budget?: number
 }
 
 /** Who publishes a catalog v5 model's files (SOURCES.md §3): Ollama's registry, Hugging Face, or a CAVS DB hub. */
@@ -96,6 +108,11 @@ export interface CatalogModel {
    * load (`MESH-E-RECONVERT`) until it is converted again (SOURCES.md §6).
    */
   readonly reconvert?: boolean
+  /**
+   * Runtime 0.9.12 onward, with `reconvert: true`: what converting it again downloads on this computer, `0` when it is
+   * converted again from the store (a model file kept as it is) or the downloads already hold every file.
+   */
+  readonly reconvert_bytes?: number
 }
 
 /** `GET /v1/catalog`: the entries, and what the runtime says about the catalog it serves. */
@@ -112,8 +129,27 @@ export interface Catalog {
   readonly features?: readonly string[]
 }
 
+/**
+ * The chat template a resident model is answered with (runtime 0.9.12 onward): its kind (`jinja`, `chatml`, `plain`,
+ * `text`), or `fallback` when the model's own does not compile, with the error in `template_error`.
+ */
+export interface TemplateInfo {
+  readonly template?: "jinja" | "chatml" | "plain" | "text" | "fallback" | (string & {})
+  readonly template_error?: string
+}
+
+/** A model the runtime holds in memory (`GET /v1/status` `resident[]`). */
+export interface Resident extends TemplateInfo {
+  readonly model: string
+  readonly device?: string
+  readonly memory_bytes?: number
+  readonly peak_bytes?: number
+  readonly in_use?: boolean
+  readonly idle_s?: number
+}
+
 /** An installed model (`GET /v1/models`); the runtime copies `name` and `size_bytes` from the catalog. */
-export interface InstalledModel {
+export interface InstalledModel extends TemplateInfo {
   readonly id: string
   /** Runtime 0.9.7 onward: the importer that converted it (`null` for a hub's model). */
   readonly importer?: number | null
@@ -130,7 +166,7 @@ export interface Status {
   readonly version?: string
   readonly api?: number
   readonly loaded_model?: string | null
-  readonly resident?: readonly string[]
+  readonly resident?: readonly Resident[]
   readonly loading?: string | boolean | null
   readonly device?: string
   readonly streams?: number

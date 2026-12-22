@@ -74,7 +74,9 @@ const samplingFields = ["temperature", "top_p", "top_k", "min_p"] as const
 
 /**
  * The request body with the model card's sampling defaults added where the request leaves them unset (an agent's
- * temperature or top_p, or the user's model settings, win). Undefined when nothing changes.
+ * temperature or top_p, or the user's model settings, win). Undefined when nothing changes. The entry's penalties and
+ * thoughts' budget are left out: the runtime applies them where a request names none (cavs-mesh 0.9.15 and 0.9.16),
+ * and an older one would drop them.
  */
 export async function withSampling(request: Request, model: Pick<MeshClient.CachedModel, "sampling"> | undefined) {
   const sampling = model?.sampling
@@ -94,6 +96,18 @@ export async function withSampling(request: Request, model: Pick<MeshClient.Cach
     changed = true
   }
   return changed ? JSON.stringify(body) : undefined
+}
+
+/**
+ * The most a model writes in one answer: a quarter of its context, at most 16 384 tokens, and never less than the
+ * answer length its catalog entry asks for (`sampling.max_tokens`, 4096 for a model that thinks even when not asked:
+ * the runtime keeps a quarter of it for the answer after the thoughts). The runtime ignores the entry's value, so the
+ * request carries it.
+ */
+export function outputLimit(model: Pick<MeshClient.CachedModel, "context" | "sampling">) {
+  const own = Math.min(16_384, Math.floor(model.context / 4))
+  const asked = model.sampling?.max_tokens
+  return typeof asked === "number" && asked > own ? Math.min(asked, model.context) : own
 }
 
 /** How long after the last model request this server keeps following the runtime's events. */
@@ -175,7 +189,7 @@ export const ProviderPlugin = define({
             output: ["text"],
           }
           model.limit.context = item.context
-          model.limit.output = Math.min(16_384, Math.floor(item.context / 4))
+          model.limit.output = outputLimit(item)
           model.cost = []
           model.compatibility = { maxTokensField: "max_tokens", supportsPromptCacheKey: false }
         })

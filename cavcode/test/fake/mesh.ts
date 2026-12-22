@@ -14,6 +14,11 @@ export interface ChatTurn {
   readonly content?: string
   readonly reasoning?: string
   readonly tool?: { readonly name: string; readonly arguments: Record<string, unknown> }
+  /**
+   * The message as a whole, sent on the chunk with the finish reason (`choices[0].message`), as serve 0.9.15 onward
+   * does when the streamed pieces were not the whole answer.
+   */
+  readonly whole?: { readonly content: string; readonly reasoning: string | null }
 }
 
 export interface FakeMeshOptions {
@@ -248,6 +253,9 @@ export function startFakeMesh(options: FakeMeshOptions = {}) {
   // Runtime 0.9.7 onward: an installed copy older than the entry's importer_min loads only once converted again.
   const mustReconvert = (entry: any) =>
     sources && installed.has(entry.id) && importerOf(entry.id) < (entry.importer_min ?? 1)
+  const fromStore = (entry: any) =>
+    entry.convert?.type === "keep" && !(entry.sources ?? []).some((source: any) => source.layers?.files?.length)
+  const reconvertBytes = (entry: any) => (fromStore(entry) ? 0 : (entry.download_bytes ?? entry.size_bytes ?? 0))
   const requests: { method: string; path: string; body?: any }[] = []
   const pulls = new Map<string, { model: string; phase: string; bytes_done: number; bytes_total: number }>()
   const subscribers = new Set<ReadableStreamDefaultController<Uint8Array>>()
@@ -373,6 +381,8 @@ export function startFakeMesh(options: FakeMeshOptions = {}) {
               installed_version: installed.has(entry.id) ? 1 : null,
               update_available: update,
               reconvert: mustReconvert(entry),
+              // Runtime 0.9.12 onward: what converting it again downloads, 0 from the store.
+              ...(mustReconvert(entry) ? { reconvert_bytes: reconvertBytes(entry) } : {}),
               retired: entry.retired ?? false,
               publisher: entry.sources?.[0]?.kind ?? "cavsdb",
             }
@@ -487,12 +497,8 @@ export function startFakeMesh(options: FakeMeshOptions = {}) {
             // Converting an installed copy again (`reconvert`): one kept as it is is converted from the store, with no
             // download; any other downloads its files again (SOURCES.md §6).
             const again = body?.reconvert === true && installed.has(entry.id)
-            const fromStore =
-              again &&
-              entry.convert?.type === "keep" &&
-              !(entry.sources ?? []).some((source: any) => source.layers?.files?.length)
             // A pull resumed goes on from what it downloaded.
-            const from = fromStore ? total : (fetched.get(entry.id) ?? 0)
+            const from = again && fromStore(entry) ? total : (fetched.get(entry.id) ?? 0)
             for (const share of [0.25, 0.5, 1]) {
               const done = Math.round(total * share)
               if (done <= from) continue
@@ -587,7 +593,10 @@ export function startFakeMesh(options: FakeMeshOptions = {}) {
           for (const piece of args.match(/.{1,16}/gs) ?? [])
             text += chunk({ tool_calls: [{ index: 0, function: { arguments: piece } }] })
         }
-        text += chunk({}, turn.tool ? "tool_calls" : "stop")
+        const finish = turn.tool ? "tool_calls" : "stop"
+        text += turn.whole
+          ? `data: ${JSON.stringify({ id, object: "chat.completion.chunk", created: 0, model: body.model, choices: [{ index: 0, delta: {}, finish_reason: finish, message: { role: "assistant", content: turn.whole.content, reasoning_content: turn.whole.reasoning } }] })}\n\n`
+          : chunk({}, finish)
         text += `data: ${JSON.stringify({ id, object: "chat.completion.chunk", created: 0, model: body.model, choices: [], usage: { prompt_tokens: 100, completion_tokens: 10, total_tokens: 110, prompt_tokens_details: { cached_tokens: 0 } } })}\n\n`
         text += "data: [DONE]\n\n"
         return new Response(text, { headers: { "content-type": "text/event-stream" } })

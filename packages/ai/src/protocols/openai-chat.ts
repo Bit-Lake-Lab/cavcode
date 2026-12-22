@@ -30,6 +30,7 @@ import { OpenResponsesOptions } from "./utils/open-responses-options.js"
 import { Lifecycle } from "./utils/lifecycle.js"
 import { ToolStream } from "./utils/tool-stream.js"
 import { OpenAIFreeform } from "./openai-freeform.js"
+import { CavcodeStream, type Whole } from "@cavcode/cavcode/hooks/stream" // cavcode:
 
 const ADAPTER = "openai-chat"
 const RESERVED_REASONING_FIELDS = new Set(["role", "content", "refusal", "tool_calls"])
@@ -380,6 +381,7 @@ export interface ParserState {
   readonly latestToolIndex?: number
   readonly nextToolIndex: number
   readonly requireFinishReason: boolean
+  readonly whole?: Whole // cavcode: the whole message cavs-mesh serve sends with the finish reason
 }
 
 // =============================================================================
@@ -1399,6 +1401,7 @@ const step = (state: ParserState, event: OpenAIChatEvent) =>
         latestToolIndex,
         nextToolIndex,
         requireFinishReason: state.requireFinishReason,
+        whole: CavcodeStream.whole(choice) ?? state.whole, // cavcode:
       },
       events,
     ] as const
@@ -1453,7 +1456,7 @@ export const finishEvents = Effect.fnUntraced(function* (state: ParserState) {
   const lifecycle = toolCallEvents.length ? Lifecycle.start(ended) : ended
   events.push(...toolCallEvents)
   Lifecycle.finish(lifecycle, events, { ...finish, usage: state.usage })
-  return events
+  return CavcodeStream.ended(events, state.whole) // cavcode: it stands in for the streamed pieces
 })
 
 // =============================================================================

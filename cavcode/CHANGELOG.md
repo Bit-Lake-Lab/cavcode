@@ -1,5 +1,24 @@
 # CavCode releases
 
+## Unreleased
+
+- The model runtime is cavs-mesh 0.9.19: Command R and Command R7B, gpt-oss,
+  LFM2 and LFM3, DeepSeek 2, EXAONE, OLMo 3, GLM-4 and GLM-4.7-Flash,
+  Nemotron, Qwen3-VL and Qwen3-Next, InternLM 2, Falcon, Laguna and Muse
+  Glimmer, with their tool calls; FunctionGemma calls tools. It applies a
+  model's repetition penalties from the catalog, and ends the thoughts of a
+  model that always thinks in time for an answer. An idle older runtime is
+  replaced on the next start.
+- A model that goes on thinking after it closed its thoughts no longer leaves
+  those thoughts in its answer: when the runtime sends the whole answer at the
+  end of the stream, it replaces the streamed text and thoughts, on screen and
+  in the conversation sent back to the model.
+- A model whose catalog entry asks for a longer answer (4096 tokens for those
+  that always think) gets at least that much room, so it can answer after
+  its thoughts.
+- "convert again · downloads …" shows what the runtime says converting again
+  downloads, less what it already has on disk.
+
 ## 0.2.15
 
 - The CavChat mark in the welcome header is the brand's focus star: four
