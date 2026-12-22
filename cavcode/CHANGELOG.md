@@ -1,6 +1,6 @@
 # CavCode releases
 
-## Unreleased
+## 0.2.16
 
 - The model runtime is cavs-mesh 0.9.19: Command R and Command R7B, gpt-oss,
   LFM2 and LFM3, DeepSeek 2, EXAONE, OLMo 3, GLM-4 and GLM-4.7-Flash,
@@ -13,9 +13,9 @@
   those thoughts in its answer: when the runtime sends the whole answer at the
   end of the stream, it replaces the streamed text and thoughts, on screen and
   in the conversation sent back to the model.
-- A model whose catalog entry asks for a longer answer (4096 tokens for those
-  that always think) gets at least that much room, so it can answer after
-  its thoughts.
+- A model's answer length is never below what its catalog entry asks for
+  (4096 tokens for the models that always think; Command R7B's 8K context
+  now allows 4096 instead of 2048).
 - "convert again · downloads …" shows what the runtime says converting again
   downloads, less what it already has on disk.
 
