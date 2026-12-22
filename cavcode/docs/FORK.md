@@ -198,12 +198,15 @@ Rules:
 | H20 | `packages/tui/src/routes/session/index.tsx`         | Import. `session.Top` first in each transcript row, `flow` on the transcript's wrapper, `Spacer` after the prompt; props spread last on the person's message, the turn footer, block tools.  | 10    | 56 / 21                        |
 | H21 | `packages/tui/src/routes/session/message-parts.tsx` | Import. `session.Bullet` before an answer's text; the dot and its colour of an inline tool row (`toolIcon`, `useToolIconColor`), `toolRow` spread on the row.                                | 6     | 6 / 4                          |
 | H22 | `packages/tui/src/config/index.tsx`                 | Import. Session tabs default to `cavcodeTabs` (`off`) when the configuration names no mode (§5.1).                                                                                           | 2     | 12 / 5                         |
+| H23 | `packages/ai/src/protocols/openai-chat.ts`          | Import. `ParserState.whole` from `CavcodeStream.whole(choice)` in `step`; `finishEvents` returns `CavcodeStream.ended(events, state.whole)`: serve's whole message (§3.3).                   | 4     | 44 / 29                        |
 
-Totals: 21 files and about 67 lines of code. H2 sits in a file that
+Totals: 22 files and about 71 lines of code. H2 sits in a file that
 changes often (about one commit a day), and so do H19 and H20 (the prompt and
 the session screen, 25 and 56 commits in two months up to 2026-12-19); their
 hooks are single lines next to stable markup, and all five look hooks (H18–H22)
-re-applied with no conflict onto `upstream/dev` of 2026-12-19. Its hook is in `list()`, which changed
+re-applied with no conflict onto `upstream/dev` of 2026-12-19, as does H23 (OpenAI Chat's parser, 44 commits in two
+months: its four lines sit at the import list and at the ends of the parser state, of `step`'s state and of
+`finishEvents`). H2's hook is in `list()`, which changed
 4 times in 2 months. A changed `list()` still re-applies cleanly with
 `git apply -3` unless the `return { pre, post }` shape itself changes.
 
@@ -427,6 +430,7 @@ NOTICE                           credit + third-party notices (root, new file; n
 | H10–H12           | Package wiring, the git ignore rule, the README.                                                                                                                                                                                                                                                                    |
 | H18–H21 look      | Slots only add content in fixed places (`home.footer`, `prompt.footer`, `session.composer.top`) and cannot change or hide upstream's own boxes: the home logo, the prompt's panel and status rows, the turn footers and the transcript's marks. Plugins cannot mount slots of their own.                            |
 | H22 tabs          | The default of `tabs.mode` is computed in `resolve`; a TUI plugin runs after the configuration is resolved and cannot change it.                                                                                                                                                                                    |
+| H23 whole message | The parser drops the finish chunk's `message`; only it can end the text block with a value of its own (`text-end.text`). The `http.response` hook sees the bytes, but the text they carried is already on screen.                                                                                                   |
 
 ### 2.2 Extension points used instead of edits
 
@@ -522,6 +526,27 @@ but with a dynamic endpoint:
 - **Settings.** `baseURL` = the live Mesh URL + `/v1` and `apiKey` = the Mesh
   token. Compatibility: `reasoningField: "reasoning_content"` (contract §1),
   `maxTokensField: "max_tokens"`.
+- **Sampling** (`withSampling`, MODELS.md §2). A request gets the catalog
+  entry's `temperature`, `top_p`, `top_k` and `min_p` where it sets none. The
+  entry's penalties (`repetition_penalty`, `presence_penalty`,
+  `frequency_penalty`, `repeat_last_n`, cavs-mesh 0.9.15) and thoughts' budget
+  (`reasoning_budget`, 0.9.16) are left out: the runtime applies the entry's
+  own where a request names none, as CavChat leaves them null. `max_tokens`
+  is `limit.output`: a quarter of the context, at most 16 384, and since
+  0.2.16 never below the entry's `sampling.max_tokens` (4096 for a model that
+  thinks even when not asked; serve ignores that key), so such a model has
+  room to answer after its thoughts (the runtime keeps a quarter of
+  `max_tokens`, 256 to 1024, for the answer unless the entry gives a budget).
+- **The whole message** (since 0.2.16, hook H23, `cavcode/src/hooks/stream.ts`).
+  From cavs-mesh 0.9.15 a stream whose pieces were not the whole answer (a
+  model that went on thinking after it closed its thoughts: those later
+  thoughts went out as `content`) ends with the message as a whole on the
+  chunk with the finish reason (`choices[0].message`: `content` and
+  `reasoning_content`). The text block then ends with that content and the
+  thoughts block with those thoughts (`text-end` / `reasoning-end` with
+  `text`, which replaces what the deltas made), in the transcript shown and in
+  the one sent back on the next turn; CavChat's `ChatAccumulator` does the
+  same. Without it, the pieces stand.
 - **Models.** Only _installed_ models CavCode can use, from `GET /v1/models`,
   merged with catalog metadata: `context_length` → `limit.context`;
   `capabilities` → `tools`, image input and reasoning; `name`; cost 0. A model
@@ -988,18 +1013,24 @@ Constraints found while building it:
   - **Needs a newer CavCode**: an entry whose `importer_min` is above the
     catalog's `importer` (the runtime's), or whose `requires` names a runtime
     feature the runtime lacks (`ollama-tensors` from cavs-mesh 0.9.4,
+    `repetition-penalty` from 0.9.15, `reasoning-budget` from 0.9.16,
     SOURCES.md §6), is listed with `--all` and in its own `/download` group,
     "needs a newer CavCode (cavcode upgrade)", and not installed
-    (`MESH-E-ENGINE-TOO-OLD`). The runtime's catalog does not carry its
-    features, so `catalogInfo` adds those of its status (`serve.json`). With
-    the features unknown nothing is marked, and a malformed `requires` is
-    ignored: the runtime still refuses what it cannot install, and CavCode
-    explains that refusal the same way.
+    (`MESH-E-ENGINE-TOO-OLD`). The runtime's catalog carries its features
+    beside its `importer`; for one that does not, `catalogInfo` adds those of
+    its status (`serve.json`). With the features unknown nothing is marked,
+    and a malformed `requires` is ignored: the runtime still refuses what it
+    cannot install, and CavCode explains that refusal the same way. The
+    catalog gates on features, not on architectures: an entry that a runtime
+    older than its family cannot load names no feature for it.
   - **Convert again** (`reconvert: true`, SOURCES.md §6): an installed copy
     from an older importer. `cavcode models` and `/download` say "converts
     again when used (nothing to download)" for a copy kept as it is, else
-    "convert again · downloads 575 MB" (the version's `download_bytes`; "it
-    again" when the installed version is older than the catalog's).
+    "convert again · downloads 575 MB": the runtime's `reconvert_bytes`
+    (cavs-mesh 0.9.12 onward: what it downloads less what its downloads
+    already hold, 0 for a conversion from the store), else the version's
+    `download_bytes` ("it again" when the installed version is older than the
+    catalog's).
     `cavcode models pull <id>` converts it again ("Converting <name> again
     (downloads 575 MB) from <publisher>"); in `/download` picking a row that
     downloads converts it. An update takes precedence: it converts as it
@@ -1258,11 +1289,11 @@ company's ticket desk, through its widget endpoint
 
 ```json
 {
-  "version": "0.9.10",
+  "version": "0.9.19",
   "commit": "<cavs-mesh commit>",
   "api": 1,
-  "importer": 1,
-  "features": ["sources", "range-install"],
+  "importer": 2,
+  "features": ["sources", "range-install", "ollama-tensors", "ollama-quant", "repetition-penalty", "reasoning-budget"],
   "hub": "https://cavchat-models.bitlakelab.com",
   "catalog_key": "cavchat/catalog.json",
   "signing_key": "<hub key id>",
@@ -1559,6 +1590,7 @@ Commits on `upstream/dev` in the 2 months and the 1 month before 2026-12-18.
 | `packages/server/src/process.ts`              | 18   | 10   |
 | `packages/tui/src/app.tsx`                    | 23   | —    |
 | `packages/core/src/mcp/oauth.ts`              | 25   | —    |
+| `packages/ai/src/protocols/openai-chat.ts`    | 44   | 29   |
 | `packages/cli/package.json`                   | 45   | 16   |
 | `packages/core/src/models-dev.ts`             | 49   | 35   |
 | `packages/core/src/plugin/internal.ts`        | 51   | 27   |

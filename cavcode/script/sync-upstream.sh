@@ -128,7 +128,7 @@ check() {
 }
 check "check-hooks" bun cavcode/script/check-hooks.ts "$tag"
 check "check-plugins" bun cavcode/script/check-plugins.ts
-for package in cavcode packages/util packages/core packages/server packages/tui packages/cli; do
+for package in cavcode packages/util packages/ai packages/core packages/server packages/tui packages/cli; do
   check "typecheck $package" bash -c "cd $package && nice bun check --no-script >/dev/null 2>&1 || (nice bun check --no-script; exit 1)"
 done
 check "cavcode tests" bash -c "cd cavcode && CI=1 nice bun run test"

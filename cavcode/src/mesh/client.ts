@@ -639,6 +639,7 @@ export function downloadSize(
     | "download_bytes"
     | "size_bytes"
     | "reconvert"
+    | "reconvert_bytes"
     | "convert"
     | "sources"
   >,
@@ -650,11 +651,13 @@ export function downloadSize(
 }
 
 /**
- * Whether converting the installed copy again downloads nothing: only one model file kept as it is (`keep`, not
- * Ollama's one file per tensor) is converted again from the store; any other conversion downloads its version's files
- * again (SOURCES.md §6). CavChat follows the same rule.
+ * Whether converting the installed copy again downloads nothing. The runtime says so from 0.9.12 (`reconvert_bytes`
+ * 0: converted from the store, or every file already in its downloads). Before it, only one model file kept as it is
+ * (`keep`, not Ollama's one file per tensor) is converted again from the store; any other conversion downloads its
+ * version's files again (SOURCES.md §6). CavChat follows the same rule.
  */
-export function reconvertsFromStore(entry: Pick<CatalogModel, "convert" | "sources">) {
+export function reconvertsFromStore(entry: Pick<CatalogModel, "convert" | "sources" | "reconvert_bytes">) {
+  if (typeof entry.reconvert_bytes === "number") return entry.reconvert_bytes === 0
   const perTensor = (entry.sources ?? []).some((source) => {
     const files = source?.layers?.files
     return Array.isArray(files) && files.length > 0
@@ -663,10 +666,14 @@ export function reconvertsFromStore(entry: Pick<CatalogModel, "convert" | "sourc
 }
 
 /**
- * What converting the installed copy again downloads: its version's download when the version installed is the
- * catalog's; undefined when it is an older one, whose size the catalog does not give.
+ * What converting the installed copy again downloads: the runtime's figure (`reconvert_bytes`, 0.9.12 onward, less
+ * what its downloads already hold); before it, its version's download when the version installed is the catalog's, and
+ * undefined when it is an older one, whose size the catalog does not give.
  */
-export function reconvertBytes(entry: Pick<CatalogModel, "update_available" | "download_bytes" | "size_bytes">) {
+export function reconvertBytes(
+  entry: Pick<CatalogModel, "update_available" | "download_bytes" | "size_bytes" | "reconvert_bytes">,
+) {
+  if (typeof entry.reconvert_bytes === "number") return entry.reconvert_bytes
   return entry.update_available ? undefined : (entry.download_bytes ?? entry.size_bytes)
 }
 
@@ -690,6 +697,7 @@ export function pullLine(
     | "download_bytes"
     | "size_bytes"
     | "reconvert"
+    | "reconvert_bytes"
     | "convert"
     | "sources"
     | "publisher"
@@ -708,13 +716,16 @@ export function pullLine(
 }
 
 /** True when the installed copy must be converted again and that downloads it again: the user starts it. */
-export function asksToReconvert(entry: Pick<CatalogModel, "reconvert" | "convert" | "sources">) {
+export function asksToReconvert(entry: Pick<CatalogModel, "reconvert" | "reconvert_bytes" | "convert" | "sources">) {
   return entry.reconvert === true && !reconvertsFromStore(entry)
 }
 
 /** A model to convert again, as the list says it: "converts again when used", "convert again · downloads 575 MB". */
 export function reconvertLabel(
-  entry: Pick<CatalogModel, "update_available" | "download_bytes" | "size_bytes" | "convert" | "sources">,
+  entry: Pick<
+    CatalogModel,
+    "update_available" | "download_bytes" | "size_bytes" | "reconvert_bytes" | "convert" | "sources"
+  >,
 ) {
   if (reconvertsFromStore(entry)) return "converts again when used (nothing to download)"
   const size = formatBytes(reconvertBytes(entry))
@@ -726,7 +737,7 @@ export function reconvertLabel(
  * never downloads without being asked. `then` is how to start it, as `explain` says it.
  */
 export function reconvertMessage(
-  entry: Pick<CatalogModel, "id" | "name" | "update_available" | "download_bytes" | "size_bytes">,
+  entry: Pick<CatalogModel, "id" | "name" | "update_available" | "download_bytes" | "size_bytes" | "reconvert_bytes">,
   then = `run cavcode models pull ${entry.id}`,
 ) {
   const size = formatBytes(reconvertBytes(entry))

@@ -25,3 +25,4 @@ packages/tui/src/component/prompt/index.tsx	9
 packages/tui/src/routes/session/index.tsx	10
 packages/tui/src/routes/session/message-parts.tsx	6
 packages/tui/src/config/index.tsx	2
+packages/ai/src/protocols/openai-chat.ts	4

@@ -3,7 +3,9 @@ import "./lib/home"
 import { expect, test } from "bun:test"
 import { MeshClient } from "../src/mesh/client"
 import type { CatalogModel } from "../src/mesh/types"
-import { withSampling } from "../src/plugins/provider"
+import { outputLimit, withSampling } from "../src/plugins/provider"
+import { Mesh } from "../src/mesh/ensure"
+import { MeshConfig } from "../src/mesh/config"
 
 const gb = 1e9
 const ram = MeshClient.ramGb()
@@ -106,4 +108,93 @@ test("sampling defaults fill only what the request leaves unset", async () => {
   expect(JSON.parse(kept!)).toMatchObject({ temperature: 0.2, top_p: 0.95, top_k: 20, min_p: 0 })
   expect(await withSampling(chat({ model: "m", ...sampling }), { sampling })).toBeUndefined()
   expect(await withSampling(chat({ model: "m" }), {})).toBeUndefined()
+})
+
+test("the entry's penalties, thoughts' budget and answer length are left to the runtime and the output limit", async () => {
+  // cavs-mesh 0.9.15 and 0.9.16 apply the entry's penalties and budget where a request names none; serve ignores
+  // `max_tokens` in an entry, which the output limit carries instead.
+  const full = {
+    ...sampling,
+    max_tokens: 4096,
+    repetition_penalty: 1.05,
+    presence_penalty: 1.5,
+    frequency_penalty: 0.1,
+    repeat_last_n: 64,
+    reasoning_budget: 512,
+  }
+  const body = JSON.parse((await withSampling(chat({ model: "m", max_tokens: 2048 }), { sampling: full }))!)
+  expect(body).toEqual({ model: "m", max_tokens: 2048, ...sampling })
+  // A penalty the request sets itself goes as it is.
+  const set = JSON.parse((await withSampling(chat({ model: "m", presence_penalty: 0 }), { sampling: full }))!)
+  expect(set.presence_penalty).toBe(0)
+  expect(set.repetition_penalty).toBeUndefined()
+})
+
+test("the output limit is a quarter of the context up to 16 384, and never below the entry's answer length", () => {
+  expect(outputLimit({ context: 32_768 })).toBe(8_192)
+  expect(outputLimit({ context: 262_144 })).toBe(16_384)
+  // qwen3-4b: 4096 asked, 16 384 already.
+  expect(outputLimit({ context: 262_144, sampling: { max_tokens: 4096 } })).toBe(16_384)
+  // command-r7b-7b: an 8K context would leave it 2048.
+  expect(outputLimit({ context: 8_192, sampling: { max_tokens: 4096 } })).toBe(4_096)
+  // Never more than the context.
+  expect(outputLimit({ context: 2_048, sampling: { max_tokens: 4096 } })).toBe(2_048)
+})
+
+test("the pin is cavs-mesh 0.9.19 with its features; an idle runtime without them is replaced", () => {
+  expect(MeshConfig.version).toBe("0.9.19")
+  expect(MeshConfig.importer).toBe(2)
+  expect([...MeshConfig.features]).toEqual([
+    "sources",
+    "range-install",
+    "ollama-tensors",
+    "ollama-quant",
+    "repetition-penalty",
+    "reasoning-budget",
+  ])
+  // 0.9.14 (CavCode 0.2.15 shipped 0.9.10): no penalties, no budget.
+  const old = ["sources", "range-install", "ollama-tensors", "ollama-quant"]
+  expect(Mesh.older({ api: 1, features: old, version: "0.9.14" })).toBe(true)
+  expect(Mesh.older({ api: 1, features: [...MeshConfig.features], version: "0.9.18" })).toBe(true)
+  expect(Mesh.older({ api: 1, features: [...MeshConfig.features], version: "0.9.19" })).toBe(false)
+  expect(Mesh.older({ api: 1, features: [...MeshConfig.features, "later"], version: "0.9.20" })).toBe(false)
+})
+
+test("an entry that needs a feature the runtime lacks needs a newer CavCode, and is not offered", () => {
+  const needs = { ...entry("thinks", 1, 1), requires: ["reasoning-budget"] }
+  const before = { importer: 2, features: ["sources", "range-install", "ollama-tensors", "ollama-quant"] }
+  const now = { importer: 2, features: [...MeshConfig.features] }
+  expect(MeshClient.missingFeatures(needs, before)).toEqual(["reasoning-budget"])
+  expect(MeshClient.needsNewer(needs, before)).toBe(true)
+  expect(MeshClient.offered([needs], before)).toEqual([])
+  expect(MeshClient.needsNewer(needs, now)).toBe(false)
+  expect(MeshClient.offered([needs], now).map((item) => item.id)).toEqual(["thinks"])
+  expect(MeshClient.needsNewer({ ...needs, importer_min: 3 }, now)).toBe(true)
+})
+
+test("what converting again downloads is the runtime's figure when it gives one", () => {
+  const stale = {
+    id: "m",
+    name: "M",
+    installed: true,
+    reconvert: true,
+    download_bytes: 575_000_000,
+    convert: { type: "Q8_0" },
+  } satisfies CatalogModel
+  // Before 0.9.12: the version's download.
+  expect(MeshClient.reconvertsFromStore(stale)).toBe(false)
+  expect(MeshClient.downloadSize(stale)).toBe(575_000_000)
+  expect(MeshClient.reconvertLabel(stale)).toBe("convert again · downloads 575 MB")
+  // 0.9.12 onward: less what its downloads already hold.
+  const part = { ...stale, reconvert_bytes: 200_000_000 }
+  expect(MeshClient.downloadSize(part)).toBe(200_000_000)
+  expect(MeshClient.reconvertLabel(part)).toBe("convert again · downloads 200 MB")
+  expect(MeshClient.pullLine(part)).toBe("Converting M again (downloads 200 MB)")
+  expect(MeshClient.reconvertMessage(part)).toContain("which downloads it again (200 MB)")
+  // Every file already there: nothing to download, so it converts when used, without asking.
+  const none = { ...stale, reconvert_bytes: 0 }
+  expect(MeshClient.reconvertsFromStore(none)).toBe(true)
+  expect(MeshClient.asksToReconvert(none)).toBe(false)
+  expect(MeshClient.downloadSize(none)).toBe(0)
+  expect(MeshClient.reconvertLabel(none)).toBe("converts again when used (nothing to download)")
 })

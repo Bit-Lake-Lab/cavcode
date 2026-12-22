@@ -1,37 +1,37 @@
 {
-  "version": "0.9.10",
-  "commit": "f1c87ae",
+  "version": "0.9.19",
+  "commit": "0ad5d9b",
   "api": 1,
   "importer": 2,
-  "features": ["sources", "range-install", "ollama-tensors", "ollama-quant"],
+  "features": ["sources", "range-install", "ollama-tensors", "ollama-quant", "repetition-penalty", "reasoning-budget"],
   "hub": "https://cavchat-models.bitlakelab.com",
   "catalog_key": "cavchat/catalog.json",
   "signing_key": "d95b26a0d020f7c6bd71959bbaa08a28b90fbb3fabb1e9a18c8e1e48e4edb57c",
   "targets": {
     "darwin-arm64": {
       "file": "darwin-arm64/cavs-mesh",
-      "sha256": "ea831bc66c4714d24fd0550701c7a06ce6532505ba218f27f3101842bf09a042",
-      "size": 62140048
+      "sha256": "4750ebaa12e168049e3ea9c5f135cb21dce2c0b50d71c394677cbd548d5b1144",
+      "size": 62901712
     },
     "darwin-x64": {
       "file": "darwin-x64/cavs-mesh",
-      "sha256": "b990bfc398b5c61888336344c76e7ed93a027cd62bb4250562edfc652657cba1",
-      "size": 68749960
+      "sha256": "749f63bdaff4407036250effd0a68cabd938512abd38179a8aff689772907812",
+      "size": 69639816
     },
     "linux-x64": {
       "file": "linux-x64/cavs-mesh",
-      "sha256": "1bced573775b89423aa5881311a66bdc4acbd53b59fd4dae8f63f02916f5962f",
-      "size": 63572496
+      "sha256": "be21ebeefc622e7fccc7393eb6622dda256087e7e167ed2d1da6d298f74e8960",
+      "size": 64427536
     },
     "linux-arm64": {
       "file": "linux-arm64/cavs-mesh",
-      "sha256": "e73aa550567c74ed02141bc7847c73e5e6161cc44d01e00298c20e478ecbaa5b",
-      "size": 54992216
+      "sha256": "ec1007e6d7a86f6d6cd5fa0a08fb9772bb838d4534c2fa8bc2c3dbae20f33bd4",
+      "size": 55689592
     },
     "windows-x64": {
       "file": "windows-x64/cavs-mesh.exe",
-      "sha256": "cda6bd976969b928b0f5a8747da64f1b9fa59c836afca7df2153dcc64e7886f4",
-      "size": 106846208
+      "sha256": "aa918e2ad18fb792383cd4bbdb55544b68618dd0b87533427b7182a6e2ea02b2",
+      "size": 107958784
     }
   }
 }
