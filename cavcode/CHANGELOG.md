@@ -1,6 +1,6 @@
 # CavCode releases
 
-## Unreleased
+## 0.2.17
 
 - The model runtime is cavs-mesh 0.9.20. Qwen 3 Instruct 2507 calls its tools
   again instead of writing them as text; Granite 3 and Magistral Small 2506
