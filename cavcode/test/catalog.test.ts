@@ -141,8 +141,8 @@ test("the output limit is a quarter of the context up to 16 384, and never below
   expect(outputLimit({ context: 2_048, sampling: { max_tokens: 4096 } })).toBe(2_048)
 })
 
-test("the pin is cavs-mesh 0.9.20 with its features; an idle runtime without them is replaced", () => {
-  expect(MeshConfig.version).toBe("0.9.20")
+test("the pin is cavs-mesh 0.9.21 with its features; an idle runtime without them is replaced", () => {
+  expect(MeshConfig.version).toBe("0.9.21")
   expect(MeshConfig.importer).toBe(2)
   expect([...MeshConfig.features]).toEqual([
     "sources",
@@ -156,10 +156,10 @@ test("the pin is cavs-mesh 0.9.20 with its features; an idle runtime without the
   const old = ["sources", "range-install", "ollama-tensors", "ollama-quant"]
   expect(Mesh.older({ api: 1, features: old, version: "0.9.14" })).toBe(true)
   expect(Mesh.older({ api: 1, features: [...MeshConfig.features], version: "0.9.18" })).toBe(true)
-  // 0.9.19 (CavCode 0.2.16) has every feature: only its version is older.
-  expect(Mesh.older({ api: 1, features: [...MeshConfig.features], version: "0.9.19" })).toBe(true)
-  expect(Mesh.older({ api: 1, features: [...MeshConfig.features], version: "0.9.20" })).toBe(false)
-  expect(Mesh.older({ api: 1, features: [...MeshConfig.features, "later"], version: "0.9.21" })).toBe(false)
+  // 0.9.20 (CavCode 0.2.17) has every feature: only its version is older.
+  expect(Mesh.older({ api: 1, features: [...MeshConfig.features], version: "0.9.20" })).toBe(true)
+  expect(Mesh.older({ api: 1, features: [...MeshConfig.features], version: "0.9.21" })).toBe(false)
+  expect(Mesh.older({ api: 1, features: [...MeshConfig.features, "later"], version: "0.9.22" })).toBe(false)
 })
 
 test("an entry that needs a feature the runtime lacks needs a newer CavCode, and is not offered", () => {
