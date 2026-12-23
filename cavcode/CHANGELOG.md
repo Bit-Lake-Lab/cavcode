@@ -1,5 +1,13 @@
 # CavCode releases
 
+## Unreleased
+
+- The model runtime is cavs-mesh 0.9.20. Qwen 3 Instruct 2507 calls its tools
+  again instead of writing them as text; Granite 3 and Magistral Small 2506
+  call tools, and Magistral's thoughts are kept apart from its answer; a call
+  that Qwen 2.5 Coder wraps in both a code block and a tag is read as a call.
+  An idle 0.9.19 runtime is replaced on the next start.
+
 ## 0.2.16
 
 - The model runtime is cavs-mesh 0.9.19: Command R and Command R7B, gpt-oss,
