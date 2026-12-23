@@ -1,5 +1,12 @@
 # CavCode releases
 
+## Unreleased
+
+- The model runtime is cavs-mesh 0.9.21: a tool call written as bare JSON
+  with its arguments before the name, as Granite 3.1 and 3.2 write it, is
+  read as a call instead of text. An idle 0.9.20 runtime is replaced on the
+  next start.
+
 ## 0.2.17
 
 - The model runtime is cavs-mesh 0.9.20. Qwen 3 Instruct 2507 calls its tools
