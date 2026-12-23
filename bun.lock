@@ -31,7 +31,7 @@
     },
     "cavcode": {
       "name": "@cavcode/cavcode",
-      "version": "0.2.17",
+      "version": "0.2.18",
       "dependencies": {
         "@clack/prompts": "1.0.0-alpha.1",
         "@effect/platform-node": "catalog:",

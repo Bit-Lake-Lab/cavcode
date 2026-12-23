@@ -1,6 +1,6 @@
 # CavCode releases
 
-## Unreleased
+## 0.2.18
 
 - The model runtime is cavs-mesh 0.9.21: a tool call written as bare JSON
   with its arguments before the name, as Granite 3.1 and 3.2 write it, is
