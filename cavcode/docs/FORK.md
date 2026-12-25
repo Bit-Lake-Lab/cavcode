@@ -27,7 +27,7 @@ wins where it differs from both.
 ## 0. Decisions at a glance
 
 1. **Base and sync.** The base is release tag `v2.6.4`. The repo is the private
-   `orelvis15/cavcode`. `main` holds the upstream release plus our work.
+   `Bit-Lake-Lab/cavcode`. `main` holds the upstream release plus our work.
    - A sync merges the next upstream **release tag** using
      `cavcode/script/sync-upstream.sh`.
    - Two real merges were simulated, including one 6,724-commit jump. In both,
@@ -135,7 +135,7 @@ wins where it differs from both.
 
 ### 1.1 Repository layout
 
-- `orelvis15/cavcode` is **private**. Remote `upstream` is
+- `Bit-Lake-Lab/cavcode` is **private**. Remote `upstream` is
   `https://github.com/anomalyco/opencode.git`, fetch only.
 - `main` = `v2.6.4` + prune + hooks + `cavcode/`. Releases are tagged
   `cavcode-v0.1.0`. Never use plain `v*`: those names belong to upstream tags
