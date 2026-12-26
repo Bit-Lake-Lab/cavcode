@@ -1,6 +1,6 @@
 # CavCode releases
 
-## Unreleased
+## 0.2.19
 
 - A new data folder on the same computer (a reinstall, a test run) is the
   same device in the account instead of a new one each time: the
