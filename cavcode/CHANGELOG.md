@@ -1,5 +1,13 @@
 # CavCode releases
 
+## Unreleased
+
+- A new data folder on the same computer (a reinstall, a test run) is the
+  same device in the account instead of a new one each time: the
+  installation id is made from the computer when there is none stored. An id
+  already stored is kept. On macOS the device is named with the Mac's Computer
+  Name, as the CavChat app names it.
+
 ## 0.2.18
 
 - The model runtime is cavs-mesh 0.9.21: a tool call written as bare JSON
