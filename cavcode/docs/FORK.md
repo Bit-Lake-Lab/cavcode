@@ -1133,6 +1133,12 @@ Constraints found while building it:
   1. `authorize` calls `POST /v1/link/start` with
      `{product:"cavcode", client:"cli", device:{id, name: hostname, platform}}`
      and returns `{mode:"auto", url: verification_url_complete, instructions: "Code: WDJB-MJHT"}`.
+     The device's `installation_id` is kept in `device.json` in the data
+     folder; a new one is made from the computer (SHA-256 of the product,
+     the machine id and the OS user, cavchat-cloud docs/API.md), so a new
+     data folder on the same computer stays the same device, and random only
+     without a machine id. On macOS the name is the Computer Name
+     (`scutil --get ComputerName`), as the CavChat app names the Mac.
   2. `callback` polls `POST /v1/link/poll` every `interval` seconds, adding
      5 s on `slow_down`.
   3. On approval it exchanges `custom_token` via Identity Toolkit

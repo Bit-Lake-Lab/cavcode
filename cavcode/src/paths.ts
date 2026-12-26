@@ -28,7 +28,7 @@ export const Paths = {
   get account() {
     return path.join(Global.Path.data, "account.json")
   },
-  /** This installation's random id, sent to the account API as the device's installation_id. */
+  /** This installation's id (account/device.ts), sent to the account API as the device's installation_id. */
   get device() {
     return path.join(Global.Path.data, "device.json")
   },
