@@ -1,5 +1,11 @@
 # CavCode releases
 
+## 0.2.20
+
+- The model runtime is cavs-mesh 0.9.22: its model store moves to CAVS DB
+  0.22. Installed models are kept and read as they are. An idle 0.9.21
+  runtime is replaced on the next start.
+
 ## 0.2.19
 
 - A new data folder on the same computer (a reinstall, a test run) is the
