@@ -1,5 +1,11 @@
 # CavCode releases
 
+## 0.2.21
+
+- The model runtime is cavs-mesh 0.10.1, on CAVS DB 0.24: it also reads
+  models stored in CAVS DB's newer model format. Installed models are kept
+  and read as they are. An idle 0.9.22 runtime is replaced on the next start.
+
 ## 0.2.20
 
 - The model runtime is cavs-mesh 0.9.22: its model store moves to CAVS DB
