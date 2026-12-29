@@ -1295,11 +1295,11 @@ company's ticket desk, through its widget endpoint
 
 ```json
 {
-  "version": "0.9.22",
+  "version": "0.10.1",
   "commit": "<cavs-mesh commit>",
   "api": 1,
   "importer": 2,
-  "features": ["sources", "range-install", "ollama-tensors", "ollama-quant", "repetition-penalty", "reasoning-budget"],
+  "features": ["sources", "range-install", "ollama-tensors", "ollama-quant", "repetition-penalty", "reasoning-budget", "delta-v2"],
   "hub": "https://cavchat-models.bitlakelab.com",
   "catalog_key": "cavchat/catalog.json",
   "signing_key": "<hub key id>",
