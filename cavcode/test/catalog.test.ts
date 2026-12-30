@@ -141,8 +141,8 @@ test("the output limit is a quarter of the context up to 16 384, and never below
   expect(outputLimit({ context: 2_048, sampling: { max_tokens: 4096 } })).toBe(2_048)
 })
 
-test("the pin is cavs-mesh 0.10.1 with its features; an idle runtime without them is replaced", () => {
-  expect(MeshConfig.version).toBe("0.10.1")
+test("the pin is cavs-mesh 0.13.0 with its features; an idle runtime without them is replaced", () => {
+  expect(MeshConfig.version).toBe("0.13.0")
   expect(MeshConfig.importer).toBe(2)
   expect([...MeshConfig.features]).toEqual([
     "sources",
@@ -152,6 +152,8 @@ test("the pin is cavs-mesh 0.10.1 with its features; an idle runtime without the
     "repetition-penalty",
     "reasoning-budget",
     "delta-v2",
+    "structured-output",
+    "parallel-answers",
   ])
   // 0.9.14 (CavCode 0.2.15 shipped 0.9.10): no penalties, no budget.
   const old = ["sources", "range-install", "ollama-tensors", "ollama-quant"]
@@ -160,10 +162,12 @@ test("the pin is cavs-mesh 0.10.1 with its features; an idle runtime without the
   // 0.9.22 (CavCode 0.2.20) does not read the newer model deltas.
   const before = ["sources", "range-install", "ollama-tensors", "ollama-quant", "repetition-penalty", "reasoning-budget"]
   expect(Mesh.older({ api: 1, features: before, version: "0.9.22" })).toBe(true)
+  // 0.10.1 (CavCode 0.2.21) answers one conversation at a time.
+  expect(Mesh.older({ api: 1, features: [...before, "delta-v2"], version: "0.10.1" })).toBe(true)
   // A runtime with every feature: only its version can be older.
-  expect(Mesh.older({ api: 1, features: [...MeshConfig.features], version: "0.10.0" })).toBe(true)
-  expect(Mesh.older({ api: 1, features: [...MeshConfig.features], version: "0.10.1" })).toBe(false)
-  expect(Mesh.older({ api: 1, features: [...MeshConfig.features, "later"], version: "0.10.2" })).toBe(false)
+  expect(Mesh.older({ api: 1, features: [...MeshConfig.features], version: "0.12.0" })).toBe(true)
+  expect(Mesh.older({ api: 1, features: [...MeshConfig.features], version: "0.13.0" })).toBe(false)
+  expect(Mesh.older({ api: 1, features: [...MeshConfig.features, "later"], version: "0.13.1" })).toBe(false)
 })
 
 test("an entry that needs a feature the runtime lacks needs a newer CavCode, and is not offered", () => {
