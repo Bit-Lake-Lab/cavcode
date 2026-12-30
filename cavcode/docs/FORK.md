@@ -7,7 +7,7 @@ drive it remotely. The cross-repository contract is
 `cavchat-cloud/docs/CAVCODE.md`, called "the contract" below. This file covers
 how the fork is built and kept in sync.
 
-Status: **implemented (v0.2.21)**. This file started as the phase-1 design; the
+Status: **implemented (v0.2.22)**. This file started as the phase-1 design; the
 sections below now describe what was built, and say so where the design
 changed. The day-to-day sync procedure is in [`SYNC.md`](SYNC.md).
 
@@ -1295,11 +1295,11 @@ company's ticket desk, through its widget endpoint
 
 ```json
 {
-  "version": "0.10.1",
+  "version": "0.13.0",
   "commit": "<cavs-mesh commit>",
   "api": 1,
   "importer": 2,
-  "features": ["sources", "range-install", "ollama-tensors", "ollama-quant", "repetition-penalty", "reasoning-budget", "delta-v2"],
+  "features": ["sources", "range-install", "ollama-tensors", "ollama-quant", "repetition-penalty", "reasoning-budget", "delta-v2", "structured-output", "parallel-answers"],
   "hub": "https://cavchat-models.bitlakelab.com",
   "catalog_key": "cavchat/catalog.json",
   "signing_key": "<hub key id>",

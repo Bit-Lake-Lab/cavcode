@@ -1,5 +1,13 @@
 # CavCode releases
 
+## 0.2.22
+
+- The model runtime is cavs-mesh 0.13.0. A session and its subagents, or
+  several sessions, are answered at the same time instead of one after
+  another. A long prompt no longer stops the answers under way. Converting a
+  downloaded model takes half the time or less. Installed models are kept and
+  read as they are. An idle 0.10.1 runtime is replaced on the next start.
+
 ## 0.2.21
 
 - The model runtime is cavs-mesh 0.10.1, on CAVS DB 0.24: it also reads
