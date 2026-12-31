@@ -68,6 +68,7 @@ message).
 | `cavcode whoami`                                                               | Show the signed-in account                                                                                                                                                                                                                                                   |
 | `cavcode models [--all] [--json]`                                              | List the models this computer can run, with where each comes from (`FROM`: Ollama, Hugging Face) (`--all`: also those that need more memory or a newer CavCode). An install in progress, started here or in CavChat, shows its step, as `downloading 42% · 220 MB of 523 MB`. An update says what it downloads on this computer, as `update · downloads 683 MB` (only the parts that changed); `--json` gives it as `downloads_bytes`. A model to convert again for this version says whether that downloads it (`convert again · downloads 575 MB`), and `cavcode models pull <id>` converts it |
 | `cavcode models pull <id>`                                                     | Install a model (the first one becomes the default): download it from its publisher, check it and convert it for this computer. An install of the same model already running, in CavChat for instance, is joined; an install that stopped goes on from where it stopped      |
+| `cavcode models pull <link> [--file <name>]`                                   | Install a model from a link: a model on GitHub, Hugging Face or Ollama, or the address of a `.gguf` file. It is checked before anything is downloaded (Models from a link, below)                                                                                            |
 | `cavcode models use <id>`                                                      | Make a downloaded model the default                                                                                                                                                                                                                                          |
 | `cavcode models rm <id> [-f]`                                                  | Delete a downloaded model (alias `remove`). It is removed from CavChat too, so it asks first; `--force`/`-f` skips the question (needed without a terminal)                                                                                                                  |
 | `cavcode models license <id>`                                                  | Show a model's licence as its publisher gives it, else its name and link (alias `licence`)                                                                                                                                                                                   |
@@ -97,6 +98,7 @@ pair`, `cavcode machine`, `cavcode github`, `cavcode web`.
 | Slash command                             | What it does                                                                             |
 | ----------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `/download` (aliases `/catalog`, `/pull`) | Install, list and delete models (ctrl+d deletes, after asking; ctrl+l shows the licence) |
+| `/add-model`                              | Add a model from a link (also the first row of `/download`)                              |
 | `/models`                                 | Switch between downloaded models (opencode's)                                            |
 | `/remote`                                 | Turn remote access on or off, see the devices and key fingerprints                       |
 | `/account` (aliases `/login`, `/logout`)  | Account menu: remote access, models, account page, help, sign out                        |
@@ -221,6 +223,36 @@ When an install fails, CavCode says why and what to do:
 | The model needs a newer CavCode                | `This model needs a newer version of CavCode. Update CavCode (cavcode upgrade), then run cavcode models pull <id>.`                           |
 | The model does not run on this computer        | `This model does not run on this computer: <why>.`                                                                                            |
 | The model is retired                           | `This model is no longer offered, so it cannot be installed. An installed copy can still be removed.`                                         |
+
+## Models from a link
+
+Besides the models of the list, CavCode installs one from a link you paste, with
+`cavcode models pull <link>`, `/add-model`, or `Add a model from a link…` in
+`/download`:
+
+- a repository, a folder, a file or a release of GitHub;
+- a model of Hugging Face or Ollama;
+- the address of a `.gguf` file anywhere else.
+
+The link is checked first, reading only the model's settings and the headers of
+its files. CavCode then says what it would download, its licence and where it
+comes from, or why it cannot be used. In the interface nothing is downloaded
+until you accept:
+
+| What the link holds                      | What CavCode does                                                                            |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------- |
+| A model this version runs                | Shows its size, context and licence, and installs it                                         |
+| Several models                           | Asks which one (`--file <name>` without a terminal)                                          |
+| A model the runtime does not run         | `This model is not supported: <why>.`                                                        |
+| A voice or embedding model               | Says that CavCode works with chat models; CavChat can add it                                 |
+| A chat model that calls no tools         | Says that CavCode needs tools to read and change files; CavChat can add it                   |
+| Code, with links to models in its page   | Lists those links, to try one                                                                |
+| Nothing, a private page, or a web page   | Says so                                                                                      |
+
+A model added this way is listed, chosen, shared with CavChat and removed like
+the others. Nobody at Bit Lake Lab has tried it: that it runs does not mean it
+codes well. It is not updated by itself; paste the link again for a newer
+version.
 
 ## Models shared with CavChat
 

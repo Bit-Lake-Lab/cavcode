@@ -1,37 +1,37 @@
 {
-  "version": "0.13.0",
-  "commit": "c7aa4f3",
+  "version": "0.14.0",
+  "commit": "9429acd",
   "api": 1,
   "importer": 2,
-  "features": ["sources", "range-install", "ollama-tensors", "ollama-quant", "repetition-penalty", "reasoning-budget", "delta-v2", "structured-output", "parallel-answers"],
+  "features": ["sources", "range-install", "ollama-tensors", "ollama-quant", "repetition-penalty", "reasoning-budget", "delta-v2", "structured-output", "parallel-answers", "links"],
   "hub": "https://cavchat-models.bitlakelab.com",
   "catalog_key": "cavchat/catalog.json",
   "signing_key": "d95b26a0d020f7c6bd71959bbaa08a28b90fbb3fabb1e9a18c8e1e48e4edb57c",
   "targets": {
     "darwin-arm64": {
       "file": "darwin-arm64/cavs-mesh",
-      "sha256": "865f77e3b4a94788699bfcc590d13fbd9d5eb269225220778b91fdb7846f6425",
-      "size": 66455696
+      "sha256": "418ce2d14d0a8b07612da4fa5a55166570795549bacef5b9d4336a367c185507",
+      "size": 69736208
     },
     "darwin-x64": {
       "file": "darwin-x64/cavs-mesh",
-      "sha256": "674b1f5a5e55f9789e061526e6b61ae44881a8520ba55b2980804f2151313e7e",
-      "size": 73387536
+      "sha256": "bd7119d103ec24f7a25923817ab531a353f04e9324828703d2e840bc3c857c51",
+      "size": 77413856
     },
     "linux-x64": {
       "file": "linux-x64/cavs-mesh",
-      "sha256": "f297bd8704c53ce429269277de9f5017052034787abeec2ff51f7d1a197b05bc",
-      "size": 67772736
+      "sha256": "f49444ca00340e8baf0716258d831c7b8095b19914b281d7dcfbc7e2cea6208e",
+      "size": 71348352
     },
     "linux-arm64": {
       "file": "linux-arm64/cavs-mesh",
-      "sha256": "1190dfd7603a5c888515a28e6d8b60ce4bac721a05a75e6347475c8db90292c4",
-      "size": 58489616
+      "sha256": "2ecf9a26dc82941ae6a9f17454d16383d31e004faf9e76b270564adeec701ca8",
+      "size": 61144224
     },
     "windows-x64": {
       "file": "windows-x64/cavs-mesh.exe",
-      "sha256": "dbdf0da76034e3a90f44a6bea7c99bbbfe84fafb5f4f1b46bbd216ef7b68bbf8",
-      "size": 112076800
+      "sha256": "b1c251f4f93cec0d653264868ec33b937478f2800566529dd988de729a465b35",
+      "size": 115742720
     }
   }
 }

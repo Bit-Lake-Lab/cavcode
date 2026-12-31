@@ -19,7 +19,17 @@ export const Models = Spec.make("models", {
     Spec.make("list", { description: "List the models", params: listParams() }),
     Spec.make("pull", {
       description: "Install a model, or go on with an install that stopped (it resumes where it stopped)",
-      params: { id: modelID() },
+      params: {
+        id: Argument.String("id").pipe(
+          Argument.withDescription(
+            "Model id, as `cavcode models` lists it, or a link: a model on GitHub, Hugging Face or Ollama, or a .gguf file's address",
+          ),
+        ),
+        file: Flag.String("file").pipe(
+          Flag.withDescription("With a link that holds several models: the file to install"),
+          Flag.optional,
+        ),
+      },
     }),
     Spec.make("rm", {
       description: "Delete a downloaded model (CavChat shares the models, so it is gone there too)",

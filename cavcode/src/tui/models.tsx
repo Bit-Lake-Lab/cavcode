@@ -7,7 +7,8 @@
 import { Plugin } from "@opencode/plugin/tui"
 import { For, Show } from "solid-js"
 import { MeshClient } from "../mesh/client"
-import { type CatalogModel, MeshError } from "../mesh/types"
+import { MeshLinks } from "../mesh/links"
+import { type CatalogModel, type LinkAsk, type LinkReport, MeshError } from "../mesh/types"
 import { Settings } from "../settings"
 import { catalogOptions, sizeLine } from "./catalog-options"
 import {
@@ -23,9 +24,10 @@ import {
   startDownload,
 } from "./state"
 
-function download(context: Plugin.Context, entry: CatalogModel) {
+function download(context: Plugin.Context, entry: CatalogModel, link?: LinkAsk) {
   const name = entry.name ?? entry.id
   const reconvert = MeshClient.convertsAgain(entry)
+  const again = link ? "add the link again in /download" : againInDownload
   context.ui.toast.show({ message: MeshClient.pullLine(entry) })
   startDownload(
     entry.id,
@@ -35,7 +37,7 @@ function download(context: Plugin.Context, entry: CatalogModel) {
         context.ui.toast.show({
           variant: "error",
           title: reconvert ? `${name} was not converted again` : `${name} was not installed`,
-          message: MeshClient.explain(error, entry, againInDownload),
+          message: MeshClient.explain(error, entry, again),
           duration: 15_000,
         })
         return
@@ -50,7 +52,7 @@ function download(context: Plugin.Context, entry: CatalogModel) {
         notification: { when: "blurred" },
       })
     },
-    { reconvert },
+    { reconvert, link },
   )
 }
 
@@ -85,7 +87,7 @@ async function showLicense(context: Plugin.Context, entry: CatalogModel) {
       return
     }
   }
-  const named = [entry.license, entry.license_url].filter(Boolean).join(" · ")
+  const named = [entry.license, entry.license_url, entry.link?.page].filter(Boolean).join(" · ")
   if (!text?.trim() && !named) {
     context.ui.toast.show({ variant: "warning", message: `No licence is published for ${name}.` })
     return
@@ -115,13 +117,148 @@ export function License(props: { context: Plugin.Context; name: string; named: s
   )
 }
 
+/** The row of /download that adds a model from a link. */
+const addLink: CatalogModel = { id: "", name: "Add a model from a link…" }
+
+function Checking(props: { context: Plugin.Context; url: string }) {
+  const theme = props.context.theme
+  return (
+    <box flexDirection="column" gap={1} paddingLeft={2} paddingRight={2} paddingBottom={1}>
+      <text fg={theme.text.base}>Checking the link</text>
+      <text fg={theme.text.muted} wrapMode="word">
+        {props.url}
+      </text>
+      <text fg={theme.text.muted}>Nothing is downloaded yet. Esc cancels.</text>
+    </box>
+  )
+}
+
+/** What a link holds, or undefined when the user closed the dialog or it could not be read (which is said). */
+async function check(context: Plugin.Context, ask: LinkAsk): Promise<LinkReport | undefined> {
+  const controller = new AbortController()
+  let finished = false
+  context.ui.dialog.show(
+    () => <Checking context={context} url={ask.url} />,
+    () => finished || controller.abort(),
+  )
+  try {
+    const report = await MeshLinks.resolve(ask, { signal: controller.signal })
+    finished = true
+    if (controller.signal.aborted) return undefined
+    context.ui.dialog.clear()
+    return report
+  } catch (error) {
+    finished = true
+    if (controller.signal.aborted) return undefined
+    context.ui.dialog.clear()
+    await context.ui.dialog.alert({ title: "The link could not be used", message: MeshLinks.explain(error) })
+    return undefined
+  }
+}
+
+async function chooseFile(context: Plugin.Context, report: LinkReport) {
+  return context.ui.dialog.select<string>({
+    title: `${report.repo ?? report.name}: which one?`,
+    placeholder: "Search files",
+    options: report.variants.map((item) => ({
+      title: item.file,
+      value: item.file,
+      description: [MeshClient.formatBytes(item.size_bytes), item.default ? "suggested" : ""]
+        .filter(Boolean)
+        .join(" · "),
+    })),
+    current: report.variants.find((item) => item.file === report.file)?.file,
+  })
+}
+
+/**
+ * Adds a model from a link the user pastes: the runtime checks it before anything is downloaded, a link that holds
+ * several asks which, and one that CavCode cannot use says why (mesh/links.ts).
+ */
+export async function addFromLink(context: Plugin.Context) {
+  const text = await context.ui.dialog.prompt({
+    title: "Add a model from a link",
+    description: `A model of ${MeshLinks.accepts}. It is checked before anything is downloaded.`,
+    placeholder: "https://huggingface.co/…",
+  })
+  if (!text?.trim()) return
+  let ask: LinkAsk = { url: MeshLinks.normalize(text) }
+  while (true) {
+    const report = await check(context, ask)
+    if (!report) return
+    if (MeshLinks.mustChoose(report)) {
+      const file = await chooseFile(context, report)
+      if (!file) return
+      ask = { ...ask, file }
+      continue
+    }
+    const refused = MeshLinks.refusal(report)
+    if (refused) {
+      if (!report.suggestions?.length) {
+        await context.ui.dialog.alert({ title: "This model cannot be added", message: refused })
+        return
+      }
+      // A repository of code whose page links to its models: they are offered, never followed.
+      context.ui.toast.show({ variant: "warning", message: refused, duration: 10_000 })
+      const other = await context.ui.dialog.select<string>({
+        title: "It holds no model. Its page links to these:",
+        options: report.suggestions.map((url) => ({ title: url, value: url })),
+      })
+      if (!other) return
+      ask = { url: other }
+      continue
+    }
+    const choice = await context.ui.dialog.select<"install" | "choose" | "cancel">({
+      title: report.name,
+      options: [
+        {
+          title: report.installed ? "Use it" : "Install",
+          value: "install",
+          description: [report.installed ? "installed" : MeshLinks.summary(report), ...MeshLinks.warnings(report)].join(
+            " · ",
+          ),
+        },
+        ...(report.variants.length > 1
+          ? [{ title: "Choose another file", value: "choose" as const, description: `${report.variants.length} files` }]
+          : []),
+        { title: "Cancel", value: "cancel" },
+      ],
+    })
+    if (choice === "choose") {
+      const file = await chooseFile(context, report)
+      if (!file) return
+      ask = { ...ask, file }
+      continue
+    }
+    if (choice !== "install") return
+    if (report.installed) {
+      Settings.update((current) => ({ ...current, model: report.id }))
+      refreshSettings()
+      context.ui.toast.show({ variant: "success", message: `${report.name} is the default model` })
+      return
+    }
+    download(
+      context,
+      {
+        id: report.id,
+        name: report.name,
+        publisher: report.publisher,
+        link: { url: ask.url },
+        download_bytes: report.size_bytes ?? undefined,
+      },
+      ask,
+    )
+    return
+  }
+}
+
 async function showCatalog(context: Plugin.Context) {
   context.ui.toast.show({ message: "Loading the model catalog…", duration: 1500 })
   const info = await loadCatalog(context)
   if (!info) return
   if (info.offline) context.ui.toast.show({ variant: "warning", message: MeshClient.offlineNote, duration: 6000 })
   const have = new Set(installed())
-  const options = catalogOptions(info, {
+  const options = catalogOptions({ ...info, models: [...info.models, ...MeshClient.linked(MeshClient.cached())] }, {
     installed: have,
     model: settings().model,
     downloading,
@@ -146,10 +283,13 @@ async function showCatalog(context: Plugin.Context) {
       category: "Also installed (from CavChat)",
     }
   })
+  const add = info.features?.includes(MeshLinks.Feature)
+    ? [{ title: addLink.name!, value: addLink, description: MeshLinks.accepts, category: "Yours" }]
+    : []
   const picked = await context.ui.dialog.select<CatalogModel>({
     title: info.offline ? "Models (the last list received)" : "Models",
     placeholder: "Search models",
-    options: [...options, ...alsoOptions],
+    options: [...add, ...options, ...alsoOptions],
     current: [...options, ...alsoOptions].find((option) => option.value.id === settings().model)?.value,
     actions: [
       {
@@ -160,11 +300,12 @@ async function showCatalog(context: Plugin.Context) {
       {
         bind: "ctrl+l",
         title: "licence",
-        onTrigger: (entry) => void showLicense(context, entry),
+        onTrigger: (entry) => void (entry === addLink || showLicense(context, entry)),
       },
     ],
   })
   if (!picked) return
+  if (picked === addLink) return addFromLink(context)
   const theirs = also.find((model) => model.id === picked.id)
   if (theirs && !theirs.usable) {
     context.ui.toast.show({
@@ -316,6 +457,14 @@ export default Plugin.define({
               slash: { name: "download", aliases: ["catalog", "pull"] },
               palette: true,
               run: () => void showCatalog(context),
+            },
+            {
+              id: "cavcode.addmodel",
+              title: "Add a model from a link",
+              group: "CavCode",
+              slash: { name: "add-model" },
+              palette: true,
+              run: () => void addFromLink(context),
             },
             { id: "cavcode.firstrun", title: "First run", run: () => void firstRun(context) },
           ],

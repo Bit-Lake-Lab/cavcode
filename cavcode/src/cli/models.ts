@@ -3,9 +3,11 @@
 // this computer (cavchat-cloud docs/SOURCES.md). The models are shared with CavChat (docs/MODELS.md): a download
 // started there shows as downloading here, `rm` removes a model from both, and the models CavChat installed for chat
 // are listed too ("Also installed (from CavChat)"): usable when they call tools.
-import { confirm, isCancel } from "@clack/prompts"
+import { confirm, isCancel, select } from "@clack/prompts"
+import { Option } from "effect"
 import { MeshClient } from "../mesh/client"
-import { type CatalogModel, MeshError, type PullProgress, type Status } from "../mesh/types"
+import { MeshLinks } from "../mesh/links"
+import { type CatalogModel, type LinkAsk, MeshError, type PullProgress, type Status } from "../mesh/types"
 import { Settings } from "../settings"
 import { line, style, table } from "./output"
 
@@ -38,9 +40,13 @@ export async function list(input: { readonly json: boolean; readonly all: boolea
   const also = MeshClient.fromCavchat(sync)
   const known = new Map(MeshClient.knownEntries(sync).map((entry) => [entry.id, entry]))
   const ram = MeshClient.ramGb()
-  const entries = MeshClient.listed(catalog, installed).filter(
-    (entry) => input.all || installed.has(entry.id) || MeshClient.offered([entry], info).length,
-  )
+  const entries = [
+    ...MeshClient.listed(catalog, installed).filter(
+      (entry) => input.all || installed.has(entry.id) || MeshClient.offered([entry], info).length,
+    ),
+    // Installed from a link: no catalog has them.
+    ...MeshClient.linked(sync),
+  ]
   const settings = Settings.read()
   if (input.json) {
     line(
@@ -123,9 +129,60 @@ export function bar(progress: PullProgress) {
   return `${label.padEnd(12)} [${"#".repeat(filled)}${" ".repeat(width - filled)}] ${String(share).padStart(3)}%${bytes}`
 }
 
-export async function pull(input: { readonly id: string }) {
+/** A link's model, checked before anything is downloaded, then installed. */
+async function pullLink(text: string, file: string | undefined) {
+  const url = MeshLinks.normalize(text)
+  let ask: LinkAsk = { url, ...(file ? { file } : {}) }
+  const check = async () => {
+    process.stderr.write("Checking the link…\n")
+    return MeshLinks.resolve(ask).catch((error) => {
+      throw new Error(MeshLinks.explain(error))
+    })
+  }
+  let report = await check()
+  if (MeshLinks.mustChoose(report)) {
+    if (!process.stdin.isTTY)
+      throw new Error(
+        `This link holds several models. Choose one with --file:\n${report.variants.map((item) => `  ${item.file}  ${MeshClient.formatBytes(item.size_bytes)}`).join("\n")}`,
+      )
+    const chosen = await select({
+      message: "This link holds several models. Which one?",
+      options: report.variants.map((item) => ({
+        value: item.file,
+        label: item.file,
+        hint: MeshClient.formatBytes(item.size_bytes),
+      })),
+    })
+    if (isCancel(chosen)) return line("Cancelled")
+    ask = { ...ask, file: chosen as string }
+    report = await check()
+  }
+  const refused = MeshLinks.refusal(report)
+  if (refused) {
+    const others = report.suggestions?.length
+      ? `\nIts page links to these, which you can try:\n${report.suggestions.map((item) => `  ${item}`).join("\n")}`
+      : ""
+    throw new Error(`${refused}${others}`)
+  }
+  line(`${report.name}: ${MeshLinks.summary(report)}`)
+  if (report.page) line(style.dim(report.page))
+  for (const warning of MeshLinks.warnings(report)) line(style.yellow(warning))
+  const entry = { id: report.id, name: report.name, publisher: report.publisher, link: { url } }
+  line(report.installed ? `Checking ${report.name}` : `Installing ${report.name}`)
+  await install(entry, { link: ask }, `run cavcode models pull ${url}${ask.file ? ` --file ${ask.file}` : ""}`)
+}
+
+export async function pull(input: { readonly id: string; readonly file?: Option.Option<string> }) {
+  const file = input.file ? Option.getOrUndefined(input.file) : undefined
+  if (MeshLinks.isLink(MeshLinks.normalize(input.id))) return pullLink(input.id, file)
+  if (file) throw new Error("--file goes with a link: cavcode models pull <link> --file <name>")
   const info = await MeshClient.catalogInfo()
   const entry = info.models.filter(MeshClient.forCode).find((item) => item.id === input.id)
+  const link = entry ? undefined : MeshClient.linked(await MeshClient.sync()).find((item) => item.id === input.id)
+  if (link) {
+    line(`Checking ${link.name ?? link.id}`)
+    return install(link)
+  }
   if (!entry) throw new Error(`Unknown model ${input.id}. See the list with: cavcode models`)
   if (entry.retired)
     throw new Error(
@@ -140,11 +197,20 @@ export async function pull(input: { readonly id: string }) {
   // download it again when that is needed (SOURCES.md §6).
   const reconvert = MeshClient.convertsAgain(entry)
   line(MeshClient.pullLine(entry))
+  await install(entry, { reconvert })
+}
+
+/** Installs a model with its progress on the terminal, and makes it the default when there is none. */
+async function install(
+  entry: Pick<CatalogModel, "id" | "name" | "publisher" | "sources" | "link">,
+  options: { readonly reconvert?: boolean; readonly link?: LinkAsk } = {},
+  again?: string,
+) {
   const tty = process.stderr.isTTY
   let last = ""
   try {
     await MeshClient.pull(entry.id, {
-      reconvert,
+      ...options,
       onProgress: (progress) => {
         const label = MeshClient.phaseLabel(progress.phase)
         if (tty) process.stderr.write(`\r\x1b[2K${bar(progress)}`)
@@ -160,7 +226,7 @@ export async function pull(input: { readonly id: string }) {
     })
   } catch (error) {
     if (tty) process.stderr.write("\r\x1b[2K")
-    throw new Error(MeshClient.explain(error, entry))
+    throw new Error(MeshClient.explain(error, entry, again))
   }
   if (tty) process.stderr.write("\r\x1b[2K")
   const settings = Settings.read()
@@ -170,7 +236,7 @@ export async function pull(input: { readonly id: string }) {
 
 /** The licence of a model, as its publisher gives it; the catalog's licence name and link when there is no text. */
 export async function license(input: { readonly id: string }) {
-  const entries = await MeshClient.fullCatalog()
+  const entries = [...(await MeshClient.fullCatalog()), ...((await MeshClient.sync()).links ?? [])]
   const entry = entries.find((item) => item.id === input.id)
   if (!entry) throw new Error(`Unknown model ${input.id}. See the list with: cavcode models`)
   const text = await MeshClient.license(entry.id).catch((error) => {
@@ -183,6 +249,7 @@ export async function license(input: { readonly id: string }) {
     line(text.trimEnd())
     return
   }
+  if (!named && entry.link) return line(`${entry.name ?? entry.id}: see ${entry.link.page ?? entry.link.url}`)
   if (!named) throw new Error(`No licence is published for ${entry.name ?? entry.id}.`)
   line(`${entry.name ?? entry.id}: ${named}`)
 }
