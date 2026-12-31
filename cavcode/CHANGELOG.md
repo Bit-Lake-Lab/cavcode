@@ -1,5 +1,14 @@
 # CavCode releases
 
+## Unreleased
+
+- A model can be added from a link: `cavcode models pull <link>`,
+  `/add-model`, or the first row of `/download`. It takes a model of GitHub,
+  Hugging Face or Ollama, or the address of a `.gguf` file. The link is checked
+  before anything is downloaded; a model that cannot be used says why.
+- The model runtime is cavs-mesh 0.14.0. Installed models are kept and read as
+  they are. An idle 0.13.0 runtime is replaced on the next start.
+
 ## 0.2.22
 
 - The model runtime is cavs-mesh 0.13.0. A session and its subagents, or

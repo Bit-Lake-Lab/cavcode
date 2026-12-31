@@ -6,7 +6,7 @@ import { createSignal, type Accessor } from "solid-js"
 import { AccountStore } from "../account/store"
 import { MeshClient } from "../mesh/client"
 import { MeshEvents } from "../mesh/events"
-import { MeshError, type PullProgress } from "../mesh/types"
+import { type LinkAsk, MeshError, type PullProgress } from "../mesh/types"
 import { RemoteStatusFile } from "../remote/status"
 import { Settings } from "../settings"
 
@@ -132,7 +132,7 @@ export function startDownload(
   id: string,
   name: string,
   done: (error?: Error) => void,
-  options: { readonly reconvert?: boolean } = {},
+  options: { readonly reconvert?: boolean; readonly link?: LinkAsk } = {},
 ) {
   if (controllers.has(id)) return
   // A download started elsewhere is joined: the runtime runs one pull per model.
@@ -146,6 +146,7 @@ export function startDownload(
   update({ progress: { phase: "resolve" }, error: undefined, elsewhere: false, resuming: false })
   MeshClient.pull(id, {
     reconvert: options.reconvert,
+    link: options.link,
     signal: controller.signal,
     onProgress: (progress) => update({ progress, resuming: false }),
     onResume: () => update({ resuming: true }),

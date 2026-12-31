@@ -9,12 +9,14 @@ import { Paths } from "../paths"
 import { readJson, writeJson } from "../util/json-file"
 import { sleep } from "../util/sleep"
 import { ensure } from "./ensure"
+import { entryOf, host } from "./links"
 import {
   type Catalog,
   type CatalogModel,
   type Endpoint,
   type ErrorDetails,
   type InstalledModel,
+  type LinkAsk,
   MeshError,
   type PullProgress,
   type Recommended,
@@ -41,15 +43,17 @@ export function sharedWithChat(entry: { readonly products?: readonly string[] } 
 }
 
 /** The publisher a catalog v5 entry's files come from, as people know it: "Ollama", "Hugging Face"; else undefined. */
-export function publisher(entry: Pick<CatalogModel, "publisher" | "sources"> | undefined) {
+export function publisher(entry: Pick<CatalogModel, "publisher" | "sources" | "link"> | undefined) {
   const kind = entry?.publisher ?? entry?.sources?.[0]?.kind
   if (kind === "ollama") return "Ollama"
   if (kind === "hf") return "Hugging Face"
+  if (kind === "github") return "GitHub"
+  if (kind === "url") return entry?.link ? host(entry.link.url) : "the web"
   return undefined
 }
 
 /** "from Ollama", "from Hugging Face", or "" for our own hub's models. */
-export function fromLabel(entry: Pick<CatalogModel, "publisher" | "sources"> | undefined) {
+export function fromLabel(entry: Pick<CatalogModel, "publisher" | "sources" | "link"> | undefined) {
   const name = publisher(entry)
   return name ? `from ${name}` : ""
 }
@@ -114,7 +118,7 @@ function details(...sources: unknown[]): ErrorDetails {
   return out
 }
 
-async function call(endpoint: Endpoint, route: string, init: RequestInit = {}) {
+export async function call(endpoint: Endpoint, route: string, init: RequestInit = {}) {
   const response = await fetch(`${endpoint.url}${route}`, {
     ...init,
     headers: { authorization: `Bearer ${endpoint.token}`, ...(init.headers as Record<string, string> | undefined) },
@@ -222,6 +226,8 @@ export async function pull(
     readonly onResume?: (attempt: number) => void
     /** Converts the installed version again instead of installing the catalog's (SOURCES.md §6, re-convert). */
     readonly reconvert?: boolean
+    /** Installs the model of this link, whose id `id` is (mesh/links.ts), instead of the catalog's. */
+    readonly link?: LinkAsk
   } = {},
 ) {
   for (let attempt = 0; ; attempt++) {
@@ -230,7 +236,7 @@ export async function pull(
       const response = await call(endpoint, "/v1/models/pull", {
         method: "POST",
         headers: { "content-type": "application/json", accept: "text/event-stream" },
-        body: JSON.stringify({ model: id, ...(options.reconvert ? { reconvert: true } : {}) }),
+        body: JSON.stringify({ model: id, ...options.link, ...(options.reconvert ? { reconvert: true } : {}) }),
         signal: options.signal,
       })
       for await (const event of sse(response)) {
@@ -343,7 +349,7 @@ export const updateCommand = "cavcode upgrade"
  */
 export function explain(
   error: unknown,
-  entry?: Pick<CatalogModel, "id" | "name" | "publisher" | "sources">,
+  entry?: Pick<CatalogModel, "id" | "name" | "publisher" | "sources" | "link">,
   again = entry ? `run cavcode models pull ${entry.id}` : "try again",
 ) {
   const from = publisher(entry)
@@ -362,10 +368,11 @@ export function explain(
     case "source_unreachable":
       return `Could not reach ${from ?? "the model's publisher"}. Check the connection, then ${again}: the download goes on from where it stopped.`
     case "MESH-E-SOURCE-GONE":
+      if (entry?.link) return `${from ?? "The address"} no longer has this model.`
       return `${from ?? "The model's publisher"} no longer has this version of the model. It comes back once the catalog points at a new one.`
     case "MESH-E-DIGEST":
     case "integrity_error":
-      return `The download did not match the catalog, so it was deleted. ${Again} to download it again.`
+      return `The download did not match ${entry?.link ? "what its publisher names" : "the catalog"}, so it was deleted. ${Again} to download it again.`
     case "MESH-E-CONVERT-MISMATCH":
       return `The installed model did not match the catalog, so it was removed. Update CavCode (${updateCommand}), then ${again}.`
     case "MESH-E-CATALOG-SIGNATURE":
@@ -458,6 +465,8 @@ export interface Cache {
   readonly catalog?: readonly CatalogModel[]
   /** The catalog entries only CavChat offers; they name CavChat's installed models. */
   readonly shared?: readonly CatalogModel[]
+  /** The installed models that came from a link: their entries, which no catalog has. */
+  readonly links?: readonly CatalogModel[]
   /** CavChat's installed models that CavCode cannot use. */
   readonly others?: readonly OtherModel[]
 }
@@ -466,9 +475,15 @@ export interface Cache {
 export const chatNote = "chat model — less reliable for coding"
 export const otherNote = "can't use tools"
 
-/** Every catalog entry the cache knows: CavCode's and CavChat's. */
+/** Every entry the cache knows: CavCode's, CavChat's and those of the models installed from a link. */
 export function knownEntries(cache: Cache) {
-  return [...(cache.catalog ?? []), ...(cache.shared ?? [])]
+  return [...(cache.catalog ?? []), ...(cache.shared ?? []), ...(cache.links ?? [])]
+}
+
+/** The models installed from a link that CavCode can use, as entries to list with the catalog's. */
+export function linked(cache: Cache) {
+  const usable = new Set(cache.models.map((model) => model.id))
+  return (cache.links ?? []).filter((entry) => usable.has(entry.id))
 }
 
 /** An installed model of either group, with its catalog entry when there is one, for listing and removal. */
@@ -518,8 +533,11 @@ export function fromCavchat(cache: Cache) {
  * The cache of the installed models, from the runtime's list and the whole catalog: CavCode's own models, then
  * CavChat's that call tools (usable, marked `chat`), and apart the CavChat models it cannot use.
  */
-export function build(models: readonly InstalledModel[], entries: readonly CatalogModel[]): Cache {
-  const byId = new Map(entries.map((entry) => [entry.id, entry]))
+export function build(models: readonly InstalledModel[], known: readonly CatalogModel[]): Cache {
+  // The links' entries are made again from what is installed now.
+  const entries = known.filter((entry) => !entry.link)
+  const links = models.flatMap((model) => entryOf(model) ?? [])
+  const byId = new Map([...links, ...entries].map((entry) => [entry.id, entry]))
   // Without `products` on the runtime's entry, a model is CavCode's when the catalog gives it to CavCode (or, with no
   // catalog at all, offline and never fetched, when nothing says otherwise).
   const ours = (model: InstalledModel, entry: CatalogModel | undefined) =>
@@ -541,8 +559,10 @@ export function build(models: readonly InstalledModel[], entries: readonly Catal
     const entry = byId.get(model.id)
     const tools = capability(model.capabilities, "tools") ?? entry?.capabilities?.tools
     const kind = model.kind ?? entry?.kind
-    if (ours(model, entry)) code.push(cachedModel(model, entry, tools ?? true))
-    else if (tools === true && (kind === undefined || kind === "chat"))
+    // Nobody chose a link's model for coding: it is CavCode's when it is a chat model that calls tools.
+    if (model.link ? tools === true && (kind ?? "chat") === "chat" : ours(model, entry))
+      code.push(cachedModel(model, entry, tools ?? true))
+    else if (!model.link && tools === true && (kind === undefined || kind === "chat"))
       chat.push({ ...cachedModel(model, entry, true), chat: true })
     else
       others.push({
@@ -560,6 +580,7 @@ export function build(models: readonly InstalledModel[], entries: readonly Catal
     catalog: entries.filter(forCode),
     shared: entries.filter((entry) => !forCode(entry)),
     models: [...code, ...chat],
+    links,
     others,
   }
 }
@@ -570,6 +591,7 @@ function store(next: Cache) {
     JSON.stringify(previous.models) !== JSON.stringify(next.models) ||
     JSON.stringify(previous.catalog) !== JSON.stringify(next.catalog) ||
     JSON.stringify(previous.shared) !== JSON.stringify(next.shared) ||
+    JSON.stringify(previous.links) !== JSON.stringify(next.links) ||
     JSON.stringify(previous.others) !== JSON.stringify(next.others)
   )
     writeJson(Paths.models, next)
@@ -592,7 +614,7 @@ const lookedUp = new Set<string>()
 export async function applyInstalled(models: readonly InstalledModel[], endpoint: Endpoint) {
   let entries = knownEntries(cached())
   const known = new Set(entries.map((entry) => entry.id))
-  const unknown = models.filter((model) => !known.has(model.id) && !lookedUp.has(model.id))
+  const unknown = models.filter((model) => !model.link && !known.has(model.id) && !lookedUp.has(model.id))
   if (!entries.length || unknown.length) {
     for (const model of unknown) lookedUp.add(model.id)
     entries = await fullCatalog(endpoint).catch(() => entries)

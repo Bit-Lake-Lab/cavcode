@@ -195,6 +195,82 @@ export const defaultCatalog = [
   },
 ]
 
+/** What each link holds, for `POST /v1/models/resolve` (runtime 0.14.0, feature `links`), as the real one reports it. */
+const linkReport = (url: string, more: Record<string, unknown>) => ({
+  url,
+  publisher: "hf",
+  repo: url.split("/").slice(3).join("/"),
+  revision: "0".repeat(40),
+  page: `${url}/tree/${"0".repeat(40)}`,
+  license: "apache-2.0",
+  supported: true,
+  checked: true,
+  installed: false,
+  kind: "chat",
+  context_length: 40_960,
+  capabilities: { text: true, tools: true, vision: false, audio: false, reasoning: true },
+  file: ".",
+  type: "Q8_0",
+  variants: [{ file: ".", format: "directory", size_bytes: 5_000_000, default: true }],
+  size_bytes: 5_000_000,
+  installed_bytes: 3_000_000,
+  bytes_needed: 9_000_000,
+  bytes_free: 9_000_000_000,
+  notes: [],
+  suggestions: [],
+  ...more,
+})
+const several = [
+  { file: "a-Q4_K_M.gguf", format: "gguf", type: "Q4_K_M", size_bytes: 4_000_000, default: false },
+  { file: "a-Q8_0.gguf", format: "gguf", type: "Q8_0", size_bytes: 8_000_000, default: false },
+]
+export const links: Record<string, (file?: string) => Record<string, unknown>> = {
+  "https://huggingface.co/acme/coder": () =>
+    linkReport("https://huggingface.co/acme/coder", { id: "hf--acme--coder", name: "coder" }),
+  "https://huggingface.co/acme/several": (file) =>
+    linkReport("https://huggingface.co/acme/several", {
+      id: `hf--acme--several${file ? `--${file.slice(2, -5).toLowerCase()}` : ""}`,
+      name: "several",
+      file: file ?? null,
+      variants: several,
+      ...(file ? {} : { supported: false, code: "MESH-E-CHOOSE", reason: "it holds 2 models: name one", kind: null }),
+    }),
+  "https://huggingface.co/acme/old": () =>
+    linkReport("https://huggingface.co/acme/old", {
+      id: "hf--acme--old",
+      name: "old",
+      supported: false,
+      code: "MESH-E-UNSUPPORTED",
+      reason: "model_type 'bart' is not one this version runs",
+      kind: null,
+    }),
+  "https://huggingface.co/acme/voice": () =>
+    linkReport("https://huggingface.co/acme/voice", {
+      id: "hf--acme--voice",
+      name: "voice",
+      kind: "speech_to_text",
+      capabilities: { speech_to_text: true },
+    }),
+  "https://huggingface.co/acme/talker": () =>
+    linkReport("https://huggingface.co/acme/talker", {
+      id: "hf--acme--talker",
+      name: "talker",
+      capabilities: { text: true, tools: false },
+    }),
+  "https://github.com/acme/code": () =>
+    linkReport("https://github.com/acme/code", {
+      id: "gh--acme--code",
+      name: "code",
+      publisher: "github",
+      supported: false,
+      code: "MESH-E-UNSUPPORTED",
+      reason: "acme/code holds no model's weights",
+      kind: null,
+      variants: [],
+      suggestions: ["https://huggingface.co/acme/coder"],
+    }),
+}
+
 export function defaultChat(body: { messages: any[]; tools?: any[] }): ChatTurn {
   const last = body.messages.at(-1)
   if (last?.role === "tool") return { content: "Done." }
@@ -273,7 +349,18 @@ export function startFakeMesh(options: FakeMeshOptions = {}) {
     ...(api >= 1 ? { kind: entry.kind, products: entry.products } : {}),
     ...(sources ? { importer: importerOf(entry.id) } : {}),
   })
-  const installedModels = () => catalog.filter((entry) => installed.has(entry.id)).map(modelEntry)
+  /** The models installed from a link, by id. */
+  const linked = new Map<string, any>()
+  const linkEntry = (report: any) => ({
+    ...modelEntry({ ...report, products: ["chat", "code"] }),
+    name: report.name,
+    size_bytes: report.installed_bytes,
+    link: { url: report.url, publisher: report.publisher, repo: report.repo, page: report.page, file: report.file },
+  })
+  const installedModels = () => [
+    ...catalog.filter((entry) => installed.has(entry.id)).map(modelEntry),
+    ...[...linked.values()].filter((report) => installed.has(report.id)).map(linkEntry),
+  ]
   const status = () => ({
     version,
     ...(api >= 1 ? { api } : {}),
@@ -433,8 +520,26 @@ export function startFakeMesh(options: FakeMeshOptions = {}) {
         })
         return new Response(stream, { headers: { "content-type": "text/event-stream" } })
       }
+      if (url.pathname === "/v1/models/resolve" && features.includes("links")) {
+        if (!/^https?:/.test(body?.url ?? ""))
+          return Response.json(
+            { error: { code: "invalid_request", message: `invalid: '${body?.url}' is not a link`, param: "url" } },
+            { status: 400 },
+          )
+        const found = links[body.url]?.(body.file)
+        if (!found)
+          return Response.json(
+            {
+              error: { code: "MESH-E-SOURCE-GONE", message: `not found: MESH-E-SOURCE-GONE: ${body.url} is not there` },
+            },
+            { status: 404 },
+          )
+        return Response.json({ ...found, installed: installed.has(found.id as string) })
+      }
       if (url.pathname === "/v1/models/pull" && request.method === "POST") {
-        const entry = catalog.find((item) => item.id === body?.model)
+        const report = features.includes("links") && body?.url ? links[body.url]?.(body.file) : undefined
+        if (report?.supported) linked.set(report.id as string, report)
+        const entry = report ?? linked.get(body?.model) ?? catalog.find((item) => item.id === body?.model)
         const step = options.pullStepMs ?? 20
         const stream = new ReadableStream({
           async start(controller) {

@@ -49,7 +49,7 @@ export interface Sampling {
 }
 
 /** Who publishes a catalog v5 model's files (SOURCES.md §3): Ollama's registry, Hugging Face, or a CAVS DB hub. */
-export type Publisher = "ollama" | "hf" | "cavsdb" | (string & {})
+export type Publisher = "ollama" | "hf" | "cavsdb" | "github" | "url" | (string & {})
 
 /**
  * An entry of the catalog as the runtime serves it (`GET /v1/catalog`): a hub's (v4, with `ref`) or our backend's
@@ -113,6 +113,66 @@ export interface CatalogModel {
    * converted again from the store (a model file kept as it is) or the downloads already hold every file.
    */
   readonly reconvert_bytes?: number
+  /** Not a catalog entry: a model installed from a link the user gave (mesh/links.ts makes its entry). */
+  readonly link?: LinkSource
+}
+
+/** Where a model installed from a link came from, as `GET /v1/models` lists it (runtime 0.14.0). */
+export interface LinkSource {
+  readonly url: string
+  readonly publisher?: Publisher
+  readonly repo?: string | null
+  readonly revision?: string | null
+  readonly page?: string | null
+  readonly file?: string | null
+}
+
+/** What the runtime is asked about a link: the link, and which of its files, or which quantization, when chosen. */
+export interface LinkAsk {
+  readonly url: string
+  readonly file?: string
+  readonly type?: string
+}
+
+/** One of the models a link holds: a file of a repository that has several. */
+export interface LinkVariant {
+  readonly file: string
+  readonly format?: string
+  readonly type?: string
+  readonly size_bytes?: number
+  readonly default?: boolean
+}
+
+/** What a link holds and whether the runtime runs it (`POST /v1/models/resolve`), before anything is downloaded. */
+export interface LinkReport {
+  readonly id: string
+  readonly url: string
+  readonly name: string
+  readonly publisher?: Publisher
+  readonly repo?: string | null
+  readonly page?: string | null
+  readonly license?: string | null
+  readonly supported: boolean
+  /** Why not: `MESH-E-UNSUPPORTED`, or `MESH-E-CHOOSE` when one of `variants` has to be named. */
+  readonly code?: string
+  /** Why not, as a sentence. */
+  readonly reason?: string
+  /** False when the weights' headers could not be read before the download. */
+  readonly checked?: boolean
+  readonly installed?: boolean
+  readonly kind?: string | null
+  readonly context_length?: number | null
+  readonly capabilities?: Capabilities
+  readonly file?: string | null
+  readonly type?: string | null
+  readonly variants: readonly LinkVariant[]
+  readonly size_bytes?: number | null
+  readonly installed_bytes?: number | null
+  readonly bytes_needed?: number | null
+  readonly bytes_free?: number | null
+  readonly notes?: readonly string[]
+  /** Links to models found in the page of a repository that holds none: offered, never followed. */
+  readonly suggestions?: readonly string[]
 }
 
 /** `GET /v1/catalog`: the entries, and what the runtime says about the catalog it serves. */
@@ -159,6 +219,8 @@ export interface InstalledModel extends TemplateInfo {
   readonly capabilities?: Capabilities | readonly string[]
   readonly kind?: string
   readonly products?: readonly Product[]
+  /** Installed from a link: no catalog lists it. */
+  readonly link?: LinkSource
 }
 
 /** `GET /v1/status`. `loading` is the id of the model being loaded (a boolean on some older runtimes). */
