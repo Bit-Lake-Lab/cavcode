@@ -258,12 +258,15 @@ async function showCatalog(context: Plugin.Context) {
   if (!info) return
   if (info.offline) context.ui.toast.show({ variant: "warning", message: MeshClient.offlineNote, duration: 6000 })
   const have = new Set(installed())
-  const options = catalogOptions({ ...info, models: [...info.models, ...MeshClient.linked(MeshClient.cached())] }, {
-    installed: have,
-    model: settings().model,
-    downloading,
-    ram: MeshClient.ramGb(),
-  })
+  const options = catalogOptions(
+    { ...info, models: [...info.models, ...MeshClient.linked(MeshClient.cached())] },
+    {
+      installed: have,
+      model: settings().model,
+      downloading,
+      ram: MeshClient.ramGb(),
+    },
+  )
   // CavChat's models: the dialog hides disabled options, so the ones CavCode cannot use stay enabled and say why.
   const cache = MeshClient.cached()
   const also = MeshClient.fromCavchat(cache)

@@ -529,7 +529,9 @@ export function startFakeMesh(options: FakeMeshOptions = {}) {
         const found = links[body.url]?.(body.file)
         if (!found)
           return Response.json(
-            { error: { code: "MESH-E-SOURCE-GONE", message: `not found: MESH-E-SOURCE-GONE: ${body.url} is not there` } },
+            {
+              error: { code: "MESH-E-SOURCE-GONE", message: `not found: MESH-E-SOURCE-GONE: ${body.url} is not there` },
+            },
             { status: 404 },
           )
         return Response.json({ ...found, installed: installed.has(found.id as string) })

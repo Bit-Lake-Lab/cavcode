@@ -5,7 +5,14 @@
 // the runtime lists it with (`GET /v1/models`), and shared with CavChat like the others.
 import { call, formatBytes, ramGb } from "./client"
 import { ensure } from "./ensure"
-import { type CatalogModel, type Endpoint, type InstalledModel, type LinkAsk, type LinkReport, MeshError } from "./types"
+import {
+  type CatalogModel,
+  type Endpoint,
+  type InstalledModel,
+  type LinkAsk,
+  type LinkReport,
+  MeshError,
+} from "./types"
 
 export const Feature = "links"
 
@@ -74,7 +81,9 @@ export function warnings(report: LinkReport, ram = ramGb()) {
   if (size && size / 1024 ** 3 > ram)
     out.push(`It takes ${formatBytes(size)}, more than this computer's memory: it may be very slow or not load.`)
   if (typeof report.bytes_free === "number" && report.bytes_needed && report.bytes_needed > report.bytes_free)
-    out.push(`Installing it needs ${formatBytes(report.bytes_needed)} free, and ${formatBytes(report.bytes_free)} is free.`)
+    out.push(
+      `Installing it needs ${formatBytes(report.bytes_needed)} free, and ${formatBytes(report.bytes_free)} is free.`,
+    )
   return out
 }
 
@@ -111,7 +120,9 @@ export function entryOf(model: InstalledModel): CatalogModel | undefined {
     publisher: model.link.publisher,
     size_bytes: model.size_bytes,
     context_length: model.context_length,
-    ...(capabilities && !Array.isArray(capabilities) ? { capabilities: capabilities as CatalogModel["capabilities"] } : {}),
+    ...(capabilities && !Array.isArray(capabilities)
+      ? { capabilities: capabilities as CatalogModel["capabilities"] }
+      : {}),
     installed: true,
     link: model.link,
   }

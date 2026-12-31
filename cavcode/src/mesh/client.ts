@@ -560,7 +560,8 @@ export function build(models: readonly InstalledModel[], known: readonly Catalog
     const tools = capability(model.capabilities, "tools") ?? entry?.capabilities?.tools
     const kind = model.kind ?? entry?.kind
     // Nobody chose a link's model for coding: it is CavCode's when it is a chat model that calls tools.
-    if (model.link ? tools === true && (kind ?? "chat") === "chat" : ours(model, entry)) code.push(cachedModel(model, entry, tools ?? true))
+    if (model.link ? tools === true && (kind ?? "chat") === "chat" : ours(model, entry))
+      code.push(cachedModel(model, entry, tools ?? true))
     else if (!model.link && tools === true && (kind === undefined || kind === "chat"))
       chat.push({ ...cachedModel(model, entry, true), chat: true })
     else

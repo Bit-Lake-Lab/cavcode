@@ -50,8 +50,12 @@ function scripted(link: string | undefined, answers: string[] = []) {
         show: () => undefined,
         clear: () => undefined,
         prompt: async () => link,
-        alert: async (options: { title: string; message: string }) => void said.push(`${options.title}: ${options.message}`),
-        select: async (options: { title: string; options: { title: string; value: unknown; description?: string }[] }) => {
+        alert: async (options: { title: string; message: string }) =>
+          void said.push(`${options.title}: ${options.message}`),
+        select: async (options: {
+          title: string
+          options: { title: string; value: unknown; description?: string }[]
+        }) => {
           said.push(options.title, ...options.options.map((item) => `${item.title} | ${item.description ?? ""}`))
           const answer = answers.shift()
           return answer === undefined ? undefined : options.options.find((item) => item.title.startsWith(answer))?.value

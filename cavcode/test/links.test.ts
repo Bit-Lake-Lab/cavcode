@@ -96,14 +96,18 @@ test("a link's model installs, is listed with where it comes from, is the defaul
   expect(out).toContain("coder: downloads 5.0 MB · 40k context · licence apache-2.0 · from acme/coder")
   expect(out).toContain("downloading")
   expect(out).toContain("Ready: hf--acme--coder (now the default model)")
-  expect(MeshClient.cached().models).toMatchObject([{ id: "hf--acme--coder", name: "coder", context: 40_960, tools: true }])
+  expect(MeshClient.cached().models).toMatchObject([
+    { id: "hf--acme--coder", name: "coder", context: 40_960, tools: true },
+  ])
   const table = await printed(() => models.list({ json: false, all: false }))
   expect(table).toMatch(/\*\s+hf--acme--coder\s+coder\s+3\.0 MB\s+40k\s+Hugging Face\s+installed/)
   expect(table).not.toContain("Also installed (from CavChat)")
   // Asked for again by its id, and by its link.
   expect(await printed(() => models.pull({ id: "hf--acme--coder" }))).toContain("Ready: hf--acme--coder")
   // Its cached entry survives a refresh with the catalog out of reach, once.
-  expect(MeshClient.build(await MeshClient.installed(), MeshClient.knownEntries(MeshClient.cached())).links).toHaveLength(1)
+  expect(
+    MeshClient.build(await MeshClient.installed(), MeshClient.knownEntries(MeshClient.cached())).links,
+  ).toHaveLength(1)
   await printed(() => models.remove({ id: "hf--acme--coder", force: true }))
   expect(MeshClient.cached().links).toEqual([])
   expect(Settings.read().model).toBeUndefined()
@@ -143,9 +147,9 @@ test("what the check says before installing", () => {
   expect(MeshLinks.warnings({ ...report, bytes_needed: 3e9, bytes_free: 1e9 }, 128)).toEqual([
     "Installing it needs 3.0 GB free, and 1.0 GB is free.",
   ])
-  expect(MeshLinks.explain(new MeshError("MESH-E-UNSUPPORTED", "unsupported: MESH-E-UNSUPPORTED: a.com: a web page"))).toBe(
-    "This link is not supported: a.com: a web page.",
-  )
+  expect(
+    MeshLinks.explain(new MeshError("MESH-E-UNSUPPORTED", "unsupported: MESH-E-UNSUPPORTED: a.com: a web page")),
+  ).toBe("This link is not supported: a.com: a web page.")
 })
 
 test("an older runtime another app keeps busy says so instead of an unknown route", async () => {

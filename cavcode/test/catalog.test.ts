@@ -161,7 +161,14 @@ test("the pin is cavs-mesh 0.14.0 with its features; an idle runtime without the
   expect(Mesh.older({ api: 1, features: old, version: "0.9.14" })).toBe(true)
   expect(Mesh.older({ api: 1, features: [...MeshConfig.features], version: "0.9.18" })).toBe(true)
   // 0.9.22 (CavCode 0.2.20) does not read the newer model deltas.
-  const before = ["sources", "range-install", "ollama-tensors", "ollama-quant", "repetition-penalty", "reasoning-budget"]
+  const before = [
+    "sources",
+    "range-install",
+    "ollama-tensors",
+    "ollama-quant",
+    "repetition-penalty",
+    "reasoning-budget",
+  ]
   expect(Mesh.older({ api: 1, features: before, version: "0.9.22" })).toBe(true)
   // 0.10.1 (CavCode 0.2.21) answers one conversation at a time.
   expect(Mesh.older({ api: 1, features: [...before, "delta-v2"], version: "0.10.1" })).toBe(true)
