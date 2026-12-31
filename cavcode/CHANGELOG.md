@@ -1,6 +1,6 @@
 # CavCode releases
 
-## Unreleased
+## 0.2.23
 
 - A model can be added from a link: `cavcode models pull <link>`,
   `/add-model`, or the first row of `/download`. It takes a model of GitHub,
